@@ -15,23 +15,40 @@ func _ready() -> void:
 
 func load_data() -> void:
 	data = {"version": VERSION, "stars": {}, "sound": true, "haptics": true}
-	if not FileAccess.file_exists(PATH):
-		return
-	var text: String = FileAccess.get_file_as_string(PATH)
-	var parsed: Variant = JSON.parse_string(text)
-	if parsed is Dictionary:
-		var d: Dictionary = parsed
-		data.merge(d, true)
+	# A leftover .tmp is a finished write that was not renamed yet; .bak is the save before it.
+	for candidate: String in [PATH, PATH + ".tmp", PATH + ".bak"]:
+		if not FileAccess.file_exists(candidate):
+			continue
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(candidate))
+		if parsed is Dictionary:
+			var d: Dictionary = parsed
+			data.merge(d, true)
+			break
 	data["version"] = VERSION
 
 
 func flush() -> void:
-	var f: FileAccess = FileAccess.open(PATH, FileAccess.WRITE)
+	# Write a temp file and swap it in so a crash mid-write keeps the old save.
+	var tmp_path: String = PATH + ".tmp"
+	var f: FileAccess = FileAccess.open(tmp_path, FileAccess.WRITE)
 	if f == null:
 		push_warning("Save: cannot write %s" % PATH)
 		return
 	f.store_string(JSON.stringify(data))
+	var write_error: Error = f.get_error()
 	f.close()
+	if write_error != OK:
+		DirAccess.remove_absolute(tmp_path)
+		push_warning("Save: cannot write %s" % PATH)
+		return
+	var backup_path: String = PATH + ".bak"
+	if FileAccess.file_exists(PATH):
+		if FileAccess.file_exists(backup_path):
+			DirAccess.remove_absolute(backup_path)
+		DirAccess.rename_absolute(PATH, backup_path)
+	if DirAccess.rename_absolute(tmp_path, PATH) != OK:
+		push_warning("Save: cannot replace %s" % PATH)
+		return
 	changed.emit()
 
 
