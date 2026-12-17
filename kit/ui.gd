@@ -1,101 +1,137 @@
 class_name Ui
 extends RefCounted
-## Theme and widget helpers shared by every screen.
-
-const BG: Color = Color(0.09, 0.1, 0.14)
-const PANEL: Color = Color(0.15, 0.17, 0.23)
-const PANEL_HI: Color = Color(0.21, 0.24, 0.32)
-const TEXT: Color = Color(0.95, 0.95, 0.97)
-const MUTED: Color = Color(0.65, 0.68, 0.76)
-const GOOD: Color = Color(0.4, 0.85, 0.5)
-const BAD: Color = Color(0.95, 0.4, 0.4)
-const GOLD: Color = Color(1.0, 0.8, 0.3)
-const FONT: int = 44
-const FONT_BIG: int = 72
-const FONT_HUGE: int = 110
-const FONT_SMALL: int = 34
-const BUTTON_H: int = 132
-const RADIUS: int = 28
-const GAP: int = 24
-const PAD: int = 40
+## Theme and widget helpers shared by every screen. Colours and sizes come from Tokens.
 
 
-static func theme(accent: Color) -> Theme:
+static func theme(accent: Color = Color(0, 0, 0, 0)) -> Theme:
+	var primary: Color = Tokens.c("primary") if accent.a == 0.0 else accent
 	var t: Theme = Theme.new()
 	t.default_font = load("res://kit/Fredoka.ttf")
-	t.default_font_size = FONT
-	t.set_color("font_color", "Label", TEXT)
-	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
-		var sb: StyleBoxFlat = box(accent if state != "disabled" else PANEL_HI)
-		if state == "pressed":
-			sb.bg_color = accent.darkened(0.25)
-		elif state == "hover":
-			sb.bg_color = accent.lightened(0.08)
-		elif state == "focus":
-			sb.bg_color = Color(0, 0, 0, 0)
-			sb.border_color = TEXT
-			sb.set_border_width_all(4)
-		t.set_stylebox(state, "Button", sb)
-	t.set_color("font_color", "Button", BG)
-	t.set_color("font_pressed_color", "Button", BG)
-	t.set_color("font_hover_color", "Button", BG)
-	t.set_color("font_focus_color", "Button", BG)
-	t.set_color("font_disabled_color", "Button", MUTED)
-	t.set_stylebox("panel", "PanelContainer", box(PANEL))
+	t.default_font_size = Tokens.font("body")
+	t.set_color("font_color", "Label", Tokens.c("text"))
+	_button_styles(t, "Button", primary, Tokens.c("on_primary"))
+	t.set_type_variation("SecondaryButton", "Button")
+	_button_styles(t, "SecondaryButton", Tokens.c("surface_alt"), Tokens.c("text"))
+	t.set_type_variation("FlatButton", "Button")
+	_button_styles(t, "FlatButton", Color(0, 0, 0, 0), Tokens.c("text"))
+	t.set_font_size("font_size", "Button", Tokens.font("title"))
+	t.set_stylebox("panel", "PanelContainer", box(Tokens.c("surface"), Tokens.RADIUS_M))
+	var track: StyleBoxFlat = box(Tokens.c("surface_alt"), 999.0, 0.0)
+	track.content_margin_top = Tokens.dp(3)
+	track.content_margin_bottom = Tokens.dp(3)
+	t.set_stylebox("slider", "HSlider", track)
+	var fill: StyleBoxFlat = box(primary, 999.0, 0.0)
+	fill.content_margin_top = Tokens.dp(3)
+	fill.content_margin_bottom = Tokens.dp(3)
+	t.set_stylebox("grabber_area", "HSlider", fill)
+	t.set_stylebox("grabber_area_highlight", "HSlider", fill)
+	var knob: ImageTexture = _knob(int(Tokens.dp(26)), primary)
+	t.set_icon("grabber", "HSlider", knob)
+	t.set_icon("grabber_highlight", "HSlider", knob)
+	t.set_icon("grabber_disabled", "HSlider", knob)
+	t.set_stylebox("focus", "HSlider", _focus_box())
+	var sb: StyleBoxEmpty = StyleBoxEmpty.new()
+	t.set_stylebox("panel", "ScrollContainer", sb)
 	return t
 
 
-static func box(color: Color, radius: int = RADIUS) -> StyleBoxFlat:
+static func _button_styles(t: Theme, type: String, bg: Color, fg: Color) -> void:
+	for state: String in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
+		var col: Color = bg
+		if state == "pressed" or state == "hover_pressed":
+			col = bg.darkened(0.15) if bg.a > 0.0 else Color(Tokens.c("text"), 0.08)
+		elif state == "disabled":
+			col = Tokens.c("surface_alt") if bg.a > 0.0 else bg
+		t.set_stylebox(state, type, box(col, 999.0))
+	t.set_stylebox("focus", type, _focus_box())
+	for key: String in ["font_color", "font_pressed_color", "font_hover_color", "font_focus_color", "font_hover_pressed_color"]:
+		t.set_color(key, type, fg)
+	t.set_color("font_disabled_color", type, Tokens.c("text_muted"))
+
+
+static func _focus_box() -> StyleBoxFlat:
+	var f: StyleBoxFlat = StyleBoxFlat.new()
+	f.draw_center = false
+	f.border_color = Tokens.c("text")
+	f.set_border_width_all(int(Tokens.dp(2)))
+	f.set_corner_radius_all(999)
+	f.expand_margin_left = Tokens.dp(3)
+	f.expand_margin_right = Tokens.dp(3)
+	f.expand_margin_top = Tokens.dp(3)
+	f.expand_margin_bottom = Tokens.dp(3)
+	return f
+
+
+static func _knob(px: int, col: Color) -> ImageTexture:
+	var img: Image = Image.create(px, px, false, Image.FORMAT_RGBA8)
+	var r: float = px * 0.5
+	for y: int in px:
+		for x: int in px:
+			var d: float = Vector2(x + 0.5 - r, y + 0.5 - r).length()
+			var a: float = clampf(r - d, 0.0, 1.0)
+			var inner: float = clampf(r * 0.62 - d, 0.0, 1.0)
+			var c: Color = col.lerp(Color.WHITE, inner * 0.85)
+			c.a = a
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+
+static func box(color: Color, radius: float = Tokens.RADIUS_M, pad: float = 16.0) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = color
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = PAD * 0.75
-	sb.content_margin_right = PAD * 0.75
-	sb.content_margin_top = PAD * 0.4
-	sb.content_margin_bottom = PAD * 0.4
+	sb.set_corner_radius_all(int(Tokens.dp(radius)) if radius < 999.0 else 999)
+	sb.content_margin_left = Tokens.dp(pad)
+	sb.content_margin_right = Tokens.dp(pad)
+	sb.content_margin_top = Tokens.dp(pad * 0.5)
+	sb.content_margin_bottom = Tokens.dp(pad * 0.5)
+	sb.anti_aliasing = true
 	return sb
 
 
-static func button(text: String, on_press: Callable, min_w: float = 0.0) -> Button:
+static func button(text: String, on_press: Callable, secondary: bool = false) -> Button:
 	var b: Button = Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(min_w, BUTTON_H)
+	b.custom_minimum_size = Vector2(0, Tokens.touch() + Tokens.dp(8))
+	if secondary:
+		b.theme_type_variation = "SecondaryButton"
 	b.pressed.connect(func() -> void:
 		Sfx.play("tap")
 		on_press.call())
 	return b
 
 
-static func label(text: String, size: int = FONT, color: Color = TEXT, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER) -> Label:
+static func label(text: String, role: String = "body", color_role: String = "text", align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER) -> Label:
 	var l: Label = Label.new()
 	l.text = text
 	l.horizontal_alignment = align
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
+	# Short labels never wrap, so a row can't squeeze them into a column of letters.
+	if text.length() > 28:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", Tokens.font(role))
+	l.add_theme_color_override("font_color", Tokens.c(color_role))
 	return l
 
 
-static func panel(color: Color = PANEL) -> PanelContainer:
+static func panel(color_role: String = "surface") -> PanelContainer:
 	var p: PanelContainer = PanelContainer.new()
-	p.add_theme_stylebox_override("panel", box(color))
+	p.add_theme_stylebox_override("panel", box(Tokens.c(color_role), Tokens.RADIUS_M, 20.0))
 	return p
 
 
-static func vbox(gap: int = GAP) -> VBoxContainer:
+static func vbox(gap: int = Tokens.space(3)) -> VBoxContainer:
 	var v: VBoxContainer = VBoxContainer.new()
 	v.add_theme_constant_override("separation", gap)
 	return v
 
 
-static func hbox(gap: int = GAP) -> HBoxContainer:
+static func hbox(gap: int = Tokens.space(3)) -> HBoxContainer:
 	var h: HBoxContainer = HBoxContainer.new()
 	h.add_theme_constant_override("separation", gap)
 	return h
 
 
-static func margin(child: Control, pad: int = PAD) -> MarginContainer:
+static func margin(child: Control, pad: int = Tokens.space(4)) -> MarginContainer:
 	var m: MarginContainer = MarginContainer.new()
 	for side: String in ["left", "right", "top", "bottom"]:
 		m.add_theme_constant_override("margin_" + side, pad)
@@ -103,10 +139,14 @@ static func margin(child: Control, pad: int = PAD) -> MarginContainer:
 	return m
 
 
-static func spacer() -> Control:
+static func spacer(h: float = -1.0) -> Control:
 	var c: Control = Control.new()
-	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	c.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if h >= 0.0:
+		c.custom_minimum_size = Vector2(0, h)
+	else:
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		c.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	return c
 
 
@@ -115,7 +155,8 @@ static func stars(n: int, size: float = 56.0, of: int = 3) -> StarRow:
 	row.filled = n
 	row.total = of
 	row.star_size = size
-	row.custom_minimum_size = Vector2(size * of * 1.15, size)
+	row.custom_minimum_size = Vector2(size * of * 1.2, size)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return row
 
 

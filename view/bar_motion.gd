@@ -1,0 +1,116 @@
+class_name BarMotion
+extends RefCounted
+## Motion curves for the pieces, as pure maths so they can be tested.
+## Distances are in cells, times in seconds.
+
+const ANTICIPATE: float = 0.06
+const SLIDE: float = 0.36
+const SLIDE_REDUCED: float = 0.15
+const PULL_BACK: float = 0.08
+const BUMP: float = 0.3
+const BUMP_MIN: float = 0.12
+const BUMP_MAX: float = 0.35
+const SHAKE: float = 0.22
+const SHAKE_AMP: float = 0.06
+const SPIN: float = 0.2
+const POP: float = 0.22
+const POP_STEP: float = 0.015
+const POP_MAX_DELAY: float = 0.4
+const BLINK: float = 0.12
+
+
+static func slide_time(reduce: bool) -> float:
+	return SLIDE_REDUCED if reduce else ANTICIPATE + SLIDE
+
+
+## Offset along the piece's direction while it slides out.
+static func slide_offset(t: float, travel: float, reduce: bool) -> float:
+	if reduce:
+		var u: float = clampf(t / SLIDE_REDUCED, 0.0, 1.0)
+		return travel * u
+	if t < ANTICIPATE:
+		return -PULL_BACK * sin(t / ANTICIPATE * PI * 0.5)
+	var v: float = clampf((t - ANTICIPATE) / SLIDE, 0.0, 1.0)
+	return -PULL_BACK + (travel + PULL_BACK) * v * v
+
+
+## Scale along the direction of travel: squash on anticipate, stretch while sliding.
+static func slide_stretch(t: float, reduce: bool) -> float:
+	if reduce:
+		return 1.0
+	if t < ANTICIPATE:
+		return 1.0 - 0.1 * sin(t / ANTICIPATE * PI * 0.5)
+	return 1.0 + 0.08 * sin(clampf((t - ANTICIPATE) / SLIDE, 0.0, 1.0) * PI)
+
+
+static func slide_alpha(t: float, reduce: bool) -> float:
+	var total: float = slide_time(reduce)
+	return clampf((total - t) / (total * 0.3), 0.0, 1.0)
+
+
+## How far a bumped piece lunges, given the free cells in front of it.
+static func lunge(gap: int) -> float:
+	return clampf(float(gap), BUMP_MIN, BUMP_MAX)
+
+
+## Offset of a bumped piece: quick lunge, then a damped spring back to rest.
+static func bump_offset(t: float, gap: int, reduce: bool) -> float:
+	if t <= 0.0 or t >= BUMP:
+		return 0.0
+	var reach: float = lunge(gap) * (0.5 if reduce else 1.0)
+	var u: float = t / BUMP
+	if u < 0.3:
+		return reach * sin(u / 0.3 * PI * 0.5)
+	var v: float = (u - 0.3) / 0.7
+	if reduce:
+		return reach * (1.0 - v)
+	return reach * exp(-5.0 * v) * cos(v * PI * 2.5) * (1.0 - v)
+
+
+## Side-to-side shake of the piece that blocked.
+static func shake(t: float, reduce: bool) -> float:
+	if reduce or t <= 0.0 or t >= SHAKE:
+		return 0.0
+	var u: float = t / SHAKE
+	return SHAKE_AMP * sin(u * TAU * 3.0) * (1.0 - u)
+
+
+## Rotation of a round piece after it turns, from -quarter turn back to 0, with overshoot.
+static func spin_angle(t: float, reduce: bool) -> float:
+	var total: float = SPIN * (0.5 if reduce else 1.0)
+	var u: float = clampf(t / total, 0.0, 1.0)
+	if reduce:
+		return -PI * 0.5 * (1.0 - u)
+	var c1: float = 1.70158
+	var c3: float = c1 + 1.0
+	var e: float = 1.0 + c3 * pow(u - 1.0, 3.0) + c1 * pow(u - 1.0, 2.0)
+	return -PI * 0.5 * (1.0 - e)
+
+
+static func pop_delay(cell: Vector2i) -> float:
+	return minf((cell.x + cell.y) * POP_STEP, POP_MAX_DELAY)
+
+
+## Scale of a piece popping in at level start.
+static func pop_scale(t: float, delay: float, reduce: bool) -> float:
+	if reduce:
+		return 1.0
+	var u: float = clampf((t - delay) / POP, 0.0, 1.0)
+	if u <= 0.0:
+		return 0.0
+	var c1: float = 1.70158
+	var c3: float = c1 + 1.0
+	return 1.0 + c3 * pow(u - 1.0, 3.0) + c1 * pow(u - 1.0, 2.0)
+
+
+static func pop_done_time() -> float:
+	return POP_MAX_DELAY + POP
+
+
+## Eyelid closure 0..1 for a piece; each piece blinks on its own period.
+static func blink(time: float, phase: int) -> float:
+	var period: float = 2.5 + fmod(phase * 1.37, 3.5)
+	var local: float = fmod(time + phase * 0.77, period)
+	if local >= BLINK:
+		return 0.0
+	return 1.0 - absf(local / BLINK * 2.0 - 1.0)
