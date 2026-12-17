@@ -1,3 +1,4 @@
 .godot/
 build/
-addons/
+/_shot.gd
+/_shot.tscn
