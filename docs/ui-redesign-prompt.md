@@ -43,7 +43,7 @@ Files: `main.gd` (Shell hooks), `kit/shell.gd` (title, level grid, settings, res
 | A17 | Settings | Only Sound and Vibration; no credits or licences; no reset | Full settings (§12), Credits with Fredoka OFL and Godot MIT |
 | A18 | HUD | "18 left" in small muted text in the corner | Progress pill "18 left" with a fill bar |
 | A19 | Strings | Scattered through scripts | `kit/strings.gd` |
-| A20 | Input | Taps on gaps are ignored; 10-wide boards give 33 dp cells | Tap tolerance: nearest bar within 0.6 cell; board fills the width |
+| A20 | Input | Taps on gaps are ignored; 10-wide boards give 33 dp cells | Tap tolerance: nearest bar within 0.25 cell of its edge; board fills the width |
 | A21 | Replay | Nothing after level 30 | Daily puzzle from the existing generator and a streak (§14) |
 
 ## 2. DESIGN PILLARS
@@ -104,7 +104,7 @@ Dark mode: deeper felt tones, pieces stay bright. Direction colours: up sky blue
 4. Bottom bar: Hint (bulb icon + count badge) and Heal (heart-plus + badge), 56 dp round buttons with text under; order swaps with Left-handed.
 
 ## 6. INPUT
-- Tap: bar under the finger; on a gap, the nearest bar within 0.6 cell. Logic applies at once; animation is presentation only; never block input on animation.
+- Tap: bar under the finger; on a gap, the nearest bar whose edge is within 0.25 cell (wider made gap taps cost hearts). Logic applies at once; animation is presentation only; never block input on animation.
 - Hold 280 ms on a bar: lane preview (§3); release without moving cancels the tap. Move more than 0.4 cell cancels.
 - Keyboard: arrows/Tab move focus over bars, Enter/Space taps, H hint, E heal, P preview focused bar, Esc back.
 
@@ -137,7 +137,7 @@ Dark mode: deeper felt tones, pieces stay bright. Direction colours: up sky blue
 
 ## 11. SOUND AND HAPTICS
 - `kit/sfx.gd`: layered synth recipes made at start-up (sine/triangle/noise): tap, slide (pitched up a major pentatonic scale per consecutive clear, wraps after 2 octaves, resets on bump), bump, spin, hint, heal, star 1-3 (rising), win, lose, unlock, sheet. Same sound never restarts within 50 ms; small pitch variation.
-- Music: one calm loop rendered by `tools/make_music.gd` to `data/audio/music.wav` (original, reproducible).
+- Music: one calm loop rendered by `tools/make_music.gd` to `data/audio/music.res` (original, reproducible).
 - Volumes: Effects, Music; Sound off mutes both. Sound never the only cue.
 - Haptics: tick (slide), double tick (bump), thud (loss), success pattern (win), all off with Vibration off.
 
