@@ -1,64 +1,139 @@
 extends Node
-## Short synthesised tones and haptic pulses. Both respect the saved settings.
+## Synthesised sound effects, the music loop and haptic patterns. All follow the saved settings.
 
-const MIX_RATE: int = 22050
-const VOLUME_DB: float = -10.0
-const PLAYERS: int = 6
-## name: [start Hz, end Hz, seconds]
-const TONES: Dictionary = {
-	"tap": [720.0, 640.0, 0.05],
-	"good": [520.0, 880.0, 0.12],
-	"bad": [220.0, 140.0, 0.18],
-	"win": [440.0, 1320.0, 0.45],
-	"lose": [330.0, 110.0, 0.5],
-	"coin": [990.0, 1480.0, 0.08],
+const PLAYERS: int = 8
+const MIN_GAP_MS: int = 50
+const MUSIC_PATH: String = "res://data/audio/music.res"
+## Major pentatonic steps in semitones, two octaves.
+const PENTA: Array[int] = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21]
+const RECIPES: Dictionary = {
+	"tap": [{"wave": "sine", "from": 900.0, "to": 760.0, "length": 0.05, "gain": 0.35}],
+	"slide": [
+		{"wave": "triangle", "from": 523.0, "to": 523.0, "length": 0.22, "gain": 0.5, "attack": 0.003},
+		{"wave": "sine", "from": 1046.0, "to": 1046.0, "length": 0.12, "gain": 0.15},
+		{"wave": "noise", "to": 2400.0, "length": 0.12, "gain": 0.12, "start": 0.02},
+	],
+	"bump": [
+		{"wave": "sine", "from": 190.0, "to": 120.0, "length": 0.2, "gain": 0.7, "attack": 0.002},
+		{"wave": "noise", "to": 500.0, "length": 0.09, "gain": 0.35},
+	],
+	"spin": [
+		{"wave": "triangle", "from": 600.0, "to": 900.0, "length": 0.12, "gain": 0.35},
+		{"wave": "noise", "to": 3000.0, "length": 0.08, "gain": 0.1},
+	],
+	"hint": [
+		{"wave": "sine", "from": 880.0, "to": 880.0, "length": 0.2, "gain": 0.3},
+		{"wave": "sine", "from": 1320.0, "to": 1320.0, "length": 0.25, "gain": 0.25, "start": 0.08},
+	],
+	"heal": [
+		{"wave": "triangle", "from": 440.0, "to": 660.0, "length": 0.18, "gain": 0.4},
+		{"wave": "sine", "from": 660.0, "to": 880.0, "length": 0.2, "gain": 0.3, "start": 0.1},
+	],
+	"star": [
+		{"wave": "triangle", "from": 784.0, "to": 784.0, "length": 0.25, "gain": 0.45},
+		{"wave": "sine", "from": 1568.0, "to": 1568.0, "length": 0.18, "gain": 0.18},
+	],
+	"win": [
+		{"wave": "triangle", "from": 523.0, "to": 523.0, "length": 0.3, "gain": 0.35},
+		{"wave": "triangle", "from": 659.0, "to": 659.0, "length": 0.3, "gain": 0.35, "start": 0.1},
+		{"wave": "triangle", "from": 784.0, "to": 784.0, "length": 0.5, "gain": 0.35, "start": 0.2},
+		{"wave": "sine", "from": 1046.0, "to": 1046.0, "length": 0.6, "gain": 0.25, "start": 0.3},
+	],
+	"lose": [
+		{"wave": "triangle", "from": 392.0, "to": 370.0, "length": 0.3, "gain": 0.4},
+		{"wave": "triangle", "from": 330.0, "to": 300.0, "length": 0.5, "gain": 0.4, "start": 0.22},
+	],
+	"unlock": [
+		{"wave": "sine", "from": 660.0, "to": 990.0, "length": 0.14, "gain": 0.35},
+		{"wave": "noise", "to": 4000.0, "length": 0.06, "gain": 0.08},
+	],
+	"sheet": [{"wave": "noise", "to": 900.0, "length": 0.14, "gain": 0.18, "attack": 0.04}],
+	"soft": [{"wave": "sine", "from": 330.0, "to": 300.0, "length": 0.08, "gain": 0.3}],
 }
-const HAPTIC_MS: int = 25
+## Haptic patterns: list of [delay seconds, milliseconds].
+const HAPTICS: Dictionary = {
+	"tick": [[0.0, 12]],
+	"double": [[0.0, 16], [0.09, 16]],
+	"thud": [[0.0, 60]],
+	"success": [[0.0, 18], [0.08, 18], [0.2, 40]],
+}
 
 var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
+var _music: AudioStreamPlayer
 var _next: int = 0
+var _last_ms: Dictionary = {}
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	for key: String in TONES:
-		var t: Array = TONES[key]
-		_streams[key] = _make_tone(float(t[0]), float(t[1]), float(t[2]))
+	for key: String in RECIPES:
+		_streams[key] = SfxSynth.to_stream(SfxSynth.render(RECIPES[key], key.hash()))
 	for i: int in PLAYERS:
 		var p: AudioStreamPlayer = AudioStreamPlayer.new()
-		p.volume_db = VOLUME_DB
 		add_child(p)
 		_players.append(p)
+	_music = AudioStreamPlayer.new()
+	add_child(_music)
+	if ResourceLoader.exists(MUSIC_PATH):
+		_music.stream = load(MUSIC_PATH)
+	apply_settings()
 
 
-func play(name: String) -> void:
+func _exit_tree() -> void:
+	_music.stop()
+	_music.stream = null
+
+
+func apply_settings() -> void:
+	var sfx_db: float = linear_to_db(maxf(float(Save.get_value("sfx_volume", 0.8)), 0.001)) - 4.0
+	for p: AudioStreamPlayer in _players:
+		p.volume_db = sfx_db
+	var vol: float = float(Save.get_value("music_volume", 0.5))
+	_music.volume_db = linear_to_db(maxf(vol, 0.001)) - 10.0
+	var want: bool = Save.sound_on() and vol > 0.01 and _music.stream != null and DisplayServer.get_name() != "headless"
+	if want and not _music.playing:
+		_music.play()
+	elif not want and _music.playing:
+		_music.stop()
+
+
+func play(name: String, pitch: float = 1.0) -> void:
 	if not Save.sound_on() or not _streams.has(name):
 		return
+	var now: int = Time.get_ticks_msec()
+	if now - int(_last_ms.get(name, -1000)) < MIN_GAP_MS:
+		return
+	_last_ms[name] = now
 	var p: AudioStreamPlayer = _players[_next]
 	_next = (_next + 1) % _players.size()
 	p.stream = _streams[name]
+	p.pitch_scale = pitch * _rng.randf_range(0.98, 1.02)
 	p.play()
 
 
-func buzz(ms: int = HAPTIC_MS) -> void:
+## Slide note: steps up the pentatonic scale, wrapping after two octaves.
+func note(step: int) -> void:
+	play("slide", pitch_for(step))
+
+
+static func pitch_for(step: int) -> float:
+	return pow(2.0, PENTA[posmod(step, PENTA.size())] / 12.0)
+
+
+func haptic(pattern: String) -> void:
+	if not Save.haptics_on() or not HAPTICS.has(pattern):
+		return
+	for pulse: Array in HAPTICS[pattern]:
+		var delay: float = float(pulse[0])
+		var ms: int = int(pulse[1])
+		if delay <= 0.0:
+			Input.vibrate_handheld(ms)
+		else:
+			get_tree().create_timer(delay).timeout.connect(func() -> void: Input.vibrate_handheld(ms))
+
+
+## Kept for older callers: one short pulse.
+func buzz(ms: int = 25) -> void:
 	if Save.haptics_on():
 		Input.vibrate_handheld(ms)
-
-
-func _make_tone(from_hz: float, to_hz: float, seconds: float) -> AudioStreamWAV:
-	var count: int = int(MIX_RATE * seconds)
-	var bytes: PackedByteArray = PackedByteArray()
-	bytes.resize(count * 2)
-	var phase: float = 0.0
-	for i: int in count:
-		var k: float = float(i) / float(count)
-		var hz: float = lerpf(from_hz, to_hz, k)
-		phase += TAU * hz / MIX_RATE
-		var env: float = minf(1.0, k * 40.0) * (1.0 - k)
-		var s: float = (sin(phase) * 0.7 + signf(sin(phase)) * 0.15) * env
-		bytes.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 32000.0))
-	var wav: AudioStreamWAV = AudioStreamWAV.new()
-	wav.format = AudioStreamWAV.FORMAT_16_BITS
-	wav.mix_rate = MIX_RATE
-	wav.data = bytes
-	return wav
