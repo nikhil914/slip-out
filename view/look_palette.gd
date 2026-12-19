@@ -13,7 +13,7 @@ const WOODS: Dictionary = {
 const FELT_CHARCOAL_LIGHT: Color = Color("#3a3f48")
 const FELT_CHARCOAL_DARK: Color = Color("#24272e")
 const BRASS: Color = Color("#d8a93e")
-const LIFT: float = 0.08
+const LIFT: float = 0.05
 
 static var look: Dictionary = {"wood": "maple", "felt": "world", "frame": "plain"}
 

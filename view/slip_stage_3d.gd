@@ -136,8 +136,8 @@ func _build_env() -> void:
 	_env.background_mode = Environment.BG_COLOR
 	_env.background_color = Tokens.c("bg")
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = Tokens.c("bg").lerp(Color.WHITE, 0.55)
-	_ambient = 0.55 if not Tokens.dark else 0.45
+	_env.ambient_light_color = Color("#d9dde8")
+	_ambient = 0.22 if not Tokens.dark else 0.26
 	_env.ambient_light_energy = _ambient
 	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	_env.glow_enabled = false
@@ -153,7 +153,7 @@ func _build_env() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
 	_sun.light_color = Color("#fff0d8")
-	_sun_energy = 0.95 if not Tokens.dark else 0.85
+	_sun_energy = 0.55 if not Tokens.dark else 0.58
 	_sun.light_energy = _sun_energy
 	_sun.shadow_enabled = Quality.shadows(quality)
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -179,7 +179,7 @@ func _build_materials() -> void:
 	_mat_plain.roughness = 0.6
 	_mat_plain.metallic_specular = 0.4
 	_mat_plain.rim_enabled = true
-	_mat_plain.rim = 0.25
+	_mat_plain.rim = 0.15
 	_mat_plain.rim_tint = 0.5
 	_mat_felt = StandardMaterial3D.new()
 	_mat_felt.roughness = 1.0
@@ -527,6 +527,8 @@ func _fill() -> void:
 			outline = Tokens.c("danger")
 		elif focus_bar != null and focus_bar == bar:
 			outline = Tokens.c("primary")
+		elif v._guide and bar == v.pointer_target():
+			outline = Color(Tokens.c("primary"), 1.0).lerp(Color.WHITE, 0.0 if reduce else 0.3 + 0.3 * sin(v._time * 4.0))
 		if outline.a > 0.0:
 			_add_outline(bar.length, bar.spin, xf, outline)
 	if v._preview != null and board.bars.has(v._preview):
@@ -738,8 +740,8 @@ void fragment() {
 	vec3 base = COLOR.rgb * tint.rgb;
 	ALBEDO = base * (1.0 - grain_amount * g);
 	ROUGHNESS = 0.68;
-	SPECULAR = 0.4;
-	RIM = 0.3;
+	SPECULAR = 0.3;
+	RIM = 0.15;
 	RIM_TINT = 0.5;
 }
 """

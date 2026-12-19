@@ -23,6 +23,8 @@ func world_colour(world: int) -> Color:
 
 
 func help_picture(i: int) -> Control:
+	if i < 0 and Quality.current() != Quality.Level.SIMPLE:
+		return Hero3D.make(Vector2(Tokens.dp(220), Tokens.dp(100)))
 	return HelpPicture.make(i, Vector2(Tokens.dp(220), Tokens.dp(110 if i >= 0 else 150)))
 
 

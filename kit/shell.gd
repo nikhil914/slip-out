@@ -182,7 +182,7 @@ func show_home() -> void:
 	var extras: bool = Engage.extras_open()
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var box: VBoxContainer = Ui.vbox(Tokens.space(3))
+	var box: VBoxContainer = Ui.vbox(Tokens.space(2))
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var top: HBoxContainer = Ui.hbox()
@@ -194,7 +194,7 @@ func show_home() -> void:
 		box.add_child(Ui.label(Strings.WELCOME, "title", "primary"))
 		_away = 0
 	var logo: Control = help_picture(-1)
-	logo.custom_minimum_size = Vector2(0, Tokens.dp(120))
+	logo.custom_minimum_size = Vector2(0, Tokens.dp(100 if extras else 130))
 	box.add_child(logo)
 	box.add_child(Ui.label(Strings.APP, "display", "text"))
 	if not extras:
@@ -218,7 +218,8 @@ func show_home() -> void:
 		tro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(tro)
 	box.add_child(row)
-	box.add_child(Ui.label(Strings.STARS_TOTAL % [Save.total_stars(), level_count() * 3], "label", "text_muted"))
+	if not extras:
+		box.add_child(Ui.label(Strings.STARS_TOTAL % [Save.total_stars(), level_count() * 3], "label", "text_muted"))
 	scroll.add_child(box)
 	_root.add_child(scroll)
 	cont.grab_focus.call_deferred(true)
