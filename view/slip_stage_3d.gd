@@ -219,9 +219,9 @@ func _build_batches() -> void:
 	for d: int in 4:
 		_marks.append(MmBatch.new(MeshKit.mark(d), _mat_plain, cap * 4, _root, "Marks%d" % d))
 	_shadows = MmBatch.new(MeshKit.flat_quad(), _mat_shadow, cap, _root, "Shadows")
-	_tiles = MmBatch.new(MeshKit.rounded_box(Vector3(0.62, 0.012, 0.62), 0.12, 1, 0.0), _mat_glow, 40, _root, "PathTiles")
+	_tiles = MmBatch.new(MeshKit.rounded_plate(0.62, 0.14, 0.01), _mat_glow, 40, _root, "PathTiles")
 	_sparks = MmBatch.new(MeshKit.rounded_box(Vector3.ONE, 0.2, 1, 0.1), _mat_plain, MAX_PARTICLES, _root, "Sparks")
-	_dents = MmBatch.new(MeshKit.rounded_box(Vector3(0.78, 0.02, 0.78), 0.12, 1, 0.0), _mat_socket, 130, _board_root, "Dents")
+	_dents = MmBatch.new(MeshKit.rounded_plate(0.78, 0.12, 0.012), _mat_socket, 130, _board_root, "Dents")
 	_studs = MmBatch.new(MeshKit.chamfer_cylinder(0.13, 0.06, 0.02, 16), _mat_plain, 4, _board_root, "Studs")
 
 
@@ -287,7 +287,7 @@ func _build_board(w: int, h: int, world: int) -> void:
 
 func layout() -> void:
 	var board: SlipBoard = view.board
-	if board == null or _vp == null:
+	if board == null or _board_root == null or _overlay == null:
 		return
 	if _built != Vector2i(board.w, board.h) or _built_world != view.world:
 		_build_board(board.w, board.h, view.world)

@@ -191,6 +191,10 @@ const NEW_LOOK: String = "New look: %s"
 const NEW_TROPHY: String = "Trophy: %s"
 const FIRST_WIN_NEXT: Array[String] = ["Daily tray unlocked", "Daily goals and board looks unlocked"]
 const NEXT_LOOK: String = "Next look: %s"
+const SIMPLE_OFFER: String = "Switch to Simple board?"
+const SIMPLE_OFFER_SUB: String = "The 3D board is running slowly on this phone. Simple board is the flat board and plays the same. You can change it any time in Settings, Graphics."
+const SIMPLE_YES: String = "Use Simple board"
+const SIMPLE_NO: String = "Keep the 3D board"
 const TIP_STUCK: String = "Want a hint? Tap Hint and the glowing piece can go."
 
 const S_SOUND: String = "Sound"

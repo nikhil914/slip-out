@@ -254,6 +254,24 @@ static func mark(dir: int) -> Mesh:
 	return m
 
 
+## Thin square with rounded corners, side long, for sockets in the felt and path tiles.
+static func rounded_plate(side: float, radius: float, height: float) -> ArrayMesh:
+	var key: String = "plate%.3f|%.3f|%.3f" % [side, radius, height]
+	if _cache.has(key):
+		return _cache[key]
+	var h: float = side * 0.5 - radius
+	var poly: PackedVector2Array = PackedVector2Array()
+	for corner: int in 4:
+		var c: Vector2 = Vector2(h if corner == 0 or corner == 3 else -h, h if corner < 2 else -h)
+		var a0: float = corner * PI * 0.5
+		for k: int in 3:
+			var a: float = a0 + k * PI * 0.25
+			poly.append(c + Vector2(cos(a), sin(a)) * radius)
+	var mesh: ArrayMesh = extrude(poly, height)
+	_cache[key] = mesh
+	return mesh
+
+
 ## Low sphere for eyes and pupils.
 static func ball() -> Mesh:
 	if _cache.has("ball"):
@@ -261,8 +279,8 @@ static func ball() -> Mesh:
 	var s: SphereMesh = SphereMesh.new()
 	s.radius = 1.0
 	s.height = 2.0
-	s.radial_segments = 10
-	s.rings = 5
+	s.radial_segments = 8
+	s.rings = 3
 	_cache["ball"] = s
 	return s
 

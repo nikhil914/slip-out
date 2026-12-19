@@ -14,6 +14,10 @@ var _key: String = ""
 var _game: Control
 var _reset_armed: bool = false
 var _away: int = 0
+var _watch: QualityWatch
+var _overlay: Label
+var _overlay_t: float = 0.0
+var _version_taps: int = 0
 
 
 func level_count() -> int:
@@ -54,6 +58,7 @@ func _ready() -> void:
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
 	Engage.level_count = level_count()
+	_watch = QualityWatch.new(int(Save.get_value("graphics_auto", 0)), int(Save.get_value("simple_offer", 0)) != 0)
 	Save.put("daily", SlipStreak.migrate(Save.get_value("daily", {})))
 	_away = Engage.days_away()
 	apply_settings()
@@ -81,6 +86,62 @@ func apply_settings() -> void:
 		_root.add_theme_constant_override("margin_" + side, pad)
 	_root.add_theme_constant_override("margin_top", TOP_SAFE)
 	Sfx.apply_settings()
+
+
+func _process(delta: float) -> void:
+	if _overlay != null:
+		_overlay_t -= delta
+		if _overlay_t <= 0.0:
+			_overlay_t = 0.5
+			_overlay.text = "%d fps\n%d draw calls\n%d primitives" % [
+				Engine.get_frames_per_second(),
+				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+				Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+			]
+	if _screen != "game" or _game == null or not Quality.is_auto() or _sheet != null:
+		return
+	var view: SlipView = _game as SlipView
+	if view == null or view.stage == null or not view.stage.is_3d():
+		return
+	match _watch.record(delta):
+		"down":
+			Save.set_value("graphics_auto", _watch.level)
+			view.set_stage(SlipStage3D.new(view, _watch.level))
+		"offer":
+			_offer_simple_board()
+
+
+## Asked once, only when Saver still runs slowly; never switches without the player.
+func _offer_simple_board() -> void:
+	var sheet: Sheet = _open_sheet()
+	sheet.content.add_child(Ui.label(Strings.SIMPLE_OFFER, "title", "text"))
+	sheet.content.add_child(Ui.label(Strings.SIMPLE_OFFER_SUB, "label", "text_muted"))
+	var yes: Button = Ui.button(Strings.SIMPLE_YES, func() -> void:
+		Save.set_value("simple_offer", 1)
+		Save.set_value("graphics", Quality.SETTING_SIMPLE)
+		_close_sheet()
+		var view: SlipView = _game as SlipView
+		if view != null:
+			view.set_stage(SlipStage2D.new(view)))
+	sheet.content.add_child(yes)
+	sheet.content.add_child(Ui.button(Strings.SIMPLE_NO, func() -> void:
+		Save.set_value("simple_offer", 2)
+		_close_sheet(), true))
+	yes.grab_focus.call_deferred(true)
+
+
+## Debug builds only: fps, draw calls and primitives in the top corner.
+func toggle_perf_overlay() -> void:
+	if _overlay != null:
+		_overlay.queue_free()
+		_overlay = null
+		return
+	if not OS.is_debug_build():
+		return
+	_overlay = Ui.label("", "caption", "text", HORIZONTAL_ALIGNMENT_LEFT)
+	_overlay.position = Vector2(Tokens.dp(8), Tokens.dp(8))
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_overlay)
 
 
 func _notification(what: int) -> void:
@@ -533,7 +594,17 @@ func show_settings() -> void:
 		show_credits())
 	list.add_child(credits)
 	var version: String = str(ProjectSettings.get_setting("application/config/version", ""))
-	list.add_child(Ui.label(Strings.VERSION % version, "caption", "text_muted"))
+	var ver: Label = Ui.label(Strings.VERSION % version, "caption", "text_muted")
+	if OS.is_debug_build():
+		ver.mouse_filter = Control.MOUSE_FILTER_STOP
+		ver.gui_input.connect(func(e: InputEvent) -> void:
+			var mb: InputEventMouseButton = e as InputEventMouseButton
+			if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+				_version_taps += 1
+				if _version_taps >= 5:
+					_version_taps = 0
+					toggle_perf_overlay())
+	list.add_child(ver)
 	scroll.add_child(list)
 	box.add_child(scroll)
 	_root.add_child(box)
@@ -900,6 +971,10 @@ func _close_sheet() -> void:
 func _set_screen(name: String) -> void:
 	_close_sheet()
 	_screen = name
+	# Menus redraw little: 30 fps saves battery; the play screen runs at 60.
+	Engine.max_fps = 60 if name == "game" else 30
+	if _watch != null:
+		_watch.reset()
 	_game = null
 	Ui.clear(_root)
 

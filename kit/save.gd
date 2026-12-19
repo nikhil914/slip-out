@@ -18,6 +18,8 @@ const SETTINGS: Dictionary = {
 	"left_handed": false,
 	"graphics": 0,
 	"shake": 2,
+	"graphics_auto": 0,
+	"simple_offer": 0,
 }
 
 var data: Dictionary = {}
