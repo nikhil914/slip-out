@@ -17,6 +17,12 @@ const POP: float = 0.22
 const POP_STEP: float = 0.015
 const POP_MAX_DELAY: float = 0.4
 const BLINK: float = 0.12
+const PULSE_DELAY: float = 0.4
+const PULSE: float = 0.5
+const PULSE_AMP: float = 0.25
+const GLOW_PERIOD: float = 1.2
+const DIM: float = 0.35
+const DIM_MAX: float = 0.5
 
 
 static func slide_time(reduce: bool) -> float:
@@ -114,3 +120,29 @@ static func blink(time: float, phase: int) -> float:
 	if local >= BLINK:
 		return 0.0
 	return 1.0 - absf(local / BLINK * 2.0 - 1.0)
+
+
+## Scale of the hearts row pulsing once when one heart is left. Waits for the lost heart's crack.
+static func row_pulse(t: float, reduce: bool) -> float:
+	if reduce or t < PULSE_DELAY:
+		return 1.0
+	var u: float = (t - PULSE_DELAY) / PULSE
+	if u >= 1.0:
+		return 1.0
+	return 1.0 + PULSE_AMP * sin(u * PI)
+
+
+## Alpha of the glow around Heal; steady with reduce motion.
+static func glow(time: float, reduce: bool) -> float:
+	if reduce:
+		return 1.0
+	return 0.55 + 0.45 * (0.5 + 0.5 * sin(time * TAU / GLOW_PERIOD))
+
+
+## How much the board darkens after a loss, 0 to DIM_MAX.
+static func dim(t: float, reduce: bool) -> float:
+	if t < 0.0:
+		return 0.0
+	if reduce:
+		return DIM_MAX
+	return DIM_MAX * clampf(t / DIM, 0.0, 1.0)

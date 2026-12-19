@@ -13,19 +13,40 @@ var total: int = 3
 var star_size: float = 56.0
 var _shown: int = 0
 var _pop: Array[float] = [1.0, 1.0, 1.0]
+var _round: int = 0
 
 
 func reveal(n: int, step: float) -> void:
 	filled = n
 	_shown = 0
 	_pop = [0.0, 0.0, 0.0]
+	_round += 1
 	for i: int in n:
 		var timer: SceneTreeTimer = get_tree().create_timer(0.2 + step * i)
-		timer.timeout.connect(_show_star.bind(i))
+		timer.timeout.connect(_show_star.bind(i, _round))
 	queue_redraw()
 
 
-func _show_star(i: int) -> void:
+## Shows every star at once; the timers still pending from reveal() then do nothing.
+func skip() -> bool:
+	if _shown >= filled:
+		return false
+	_round += 1
+	_shown = filled
+	for i: int in _pop.size():
+		_pop[i] = 1.0
+	star_shown.emit(filled - 1)
+	queue_redraw()
+	return true
+
+
+func is_revealing() -> bool:
+	return _shown < filled
+
+
+func _show_star(i: int, round_id: int) -> void:
+	if round_id != _round:
+		return
 	_shown = i + 1
 	star_shown.emit(i)
 	if Tokens.reduce_motion:

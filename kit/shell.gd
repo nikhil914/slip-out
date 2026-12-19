@@ -550,6 +550,7 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 			Sfx.play("star", Sfx.pitch_for(i * 2))
 			Sfx.haptic("tick"))
 		row.reveal.call_deferred(stars, 0.32 if not Tokens.reduce_motion else 0.15)
+		sheet.tapped.connect(func() -> void: row.skip())
 		sheet.content.add_child(Ui.label(_stats(info), "body", "text_muted"))
 		if world_done != "":
 			sheet.content.add_child(Ui.label(world_done, "title", "primary"))
