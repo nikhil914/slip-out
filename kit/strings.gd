@@ -90,7 +90,112 @@ const DAILY_DONE: String = "Done today · %d stars · streak %d"
 const DAILY_TITLE: String = "Daily · %s"
 const SHARE: String = "Copy result"
 const SHARED: String = "Copied"
-const SHARE_TEXT: String = "Slip Out daily %s: %d stars, streak %d"
+const SHARE_TEXT: String = "Slip Out daily %s\n%s · %s\nStreak %d"
+const SHARE_STAR: String = "★"
+const SHARE_EMPTY: String = "☆"
+const DAILY_STREAK: String = "Streak %d · best %d · %d freezes"
+const DAILY_DONE_STREAK: String = "Done today · %d stars · streak %d"
+const PAST: String = "Past trays"
+const PAST_SUB: String = "Practise the last 7 days. Practice results don't change your streak."
+const PAST_ROW: String = "%s · %s"
+const PAST_DONE: String = "%d stars"
+const PAST_NEW: String = "not played"
+const PRACTICE_TITLE: String = "Practice · %s"
+const WELCOME: String = "Welcome back! Today's tray is ready."
+const FREEZE_KEPT: String = "Your streak was kept with a freeze."
+const FREEZE_KEPT_N: String = "Your streak was kept with %d freezes."
+const FREEZE_WILL: String = "A freeze will keep your streak when you clear today's tray."
+
+const GOALS_TITLE: String = "Today's goals"
+const GOALS_SUB: String = "%d of 3 done"
+const GOALS_DONE_SUB: String = "All done for today"
+const GOALS_HELP: String = "New goals every day. Finish all three for a look point. Unfinished goals simply end at midnight."
+const GOAL_ROW: String = "%s · %d/%d"
+const SWAP: String = "Swap"
+const SWAP_USED: String = "Today's swap is used."
+const GOALS: Dictionary = {
+	"levels3": "Clear 3 levels",
+	"clean1": "Clear a board with no bumps",
+	"slide40": "Slide out 40 pieces",
+	"perfect2": "Get 3 stars on 2 boards",
+	"daily1": "Clear today's daily tray",
+	"nohint2": "Clear 2 boards without a hint",
+	"combo8": "Slide 8 pieces in a row with no bump",
+	"spin5": "Turn round pieces 5 times",
+}
+
+const LOOKS: String = "Looks"
+const LOOKS_HELP: String = "Earned by playing. Piece colours stay the same in every look."
+const LOOK_KINDS: Dictionary = {"wood": "Wood", "felt": "Felt", "frame": "Frame"}
+const LOOK_NAMES: Dictionary = {
+	"maple": "Maple",
+	"walnut": "Walnut",
+	"cherry": "Cherry",
+	"painted": "Painted",
+	"world": "World felt",
+	"charcoal": "Charcoal felt",
+	"plain": "Plain frame",
+	"brass": "Brass corners",
+}
+const LOOK_FREE: String = "Starter look"
+const LOOK_NEED_STARS: String = "Earn %d stars (%d/%d)"
+const LOOK_NEED_WORLD: String = "Clear every level in %s"
+const LOOK_NEED_GOALS: String = "Finish all daily goals on %d days (%d/%d)"
+const LOOK_NEED_DAYS: String = "Clear %d daily trays (%d/%d)"
+const LOOK_USE: String = "Use"
+const LOOK_IN_USE: String = "In use"
+const LOOK_LOCKED: String = "%s, locked, %s"
+
+const TROPHIES_TITLE: String = "Trophies"
+const STATS_TITLE: String = "Your play"
+const TROPHY_ROW: String = "%d/%d"
+const TROPHY_DONE: String = "Done"
+const TROPHIES: Dictionary = {
+	"slide100": ["First hundred", "Slide out 100 pieces"],
+	"slide1000": ["Busy hands", "Slide out 1,000 pieces"],
+	"slide5000": ["Tray master", "Slide out 5,000 pieces"],
+	"levels10": ["Getting going", "Clear 10 levels"],
+	"levels30": ["Every level", "Clear all 30 levels"],
+	"perfect10": ["Careful", "Get 3 stars on 10 levels"],
+	"perfect30": ["Flawless", "Get 3 stars on all 30 levels"],
+	"clean5": ["Clean sweep", "Clear 5 boards with no bumps"],
+	"clean25": ["Steady eye", "Clear 25 boards with no bumps"],
+	"spin50": ["Round and round", "Turn round pieces 50 times"],
+	"daily7": ["Week of trays", "Clear 7 daily trays"],
+	"daily30": ["Month of trays", "Clear 30 daily trays"],
+	"streak7": ["Seven in a row", "Reach a 7-day streak"],
+	"worlds": ["World tour", "Clear every level in all 5 worlds"],
+	"big_clean": ["Big and clean", "Clear a 10 by 12 board with no bumps"],
+}
+const STAT_ROWS: Array[String] = [
+	"Days played",
+	"Streak",
+	"Best streak",
+	"Levels cleared",
+	"Stars",
+	"3-star levels",
+	"Pieces slid",
+	"Clears with no bumps",
+	"Round piece turns",
+	"Longest run without a bump",
+	"Favourite direction",
+]
+const STAT_NONE: String = "none yet"
+
+const BEST: String = "Best: %d taps"
+const NEW_BEST: String = "New best: %d taps"
+const BEST_CLEAN: String = "%s, no bumps"
+const GOAL_DONE: String = "Goal done: %s"
+const GOALS_ALL: String = "All three goals done. One look point earned."
+const NEW_LOOK: String = "New look: %s"
+const NEW_TROPHY: String = "Trophy: %s"
+const FIRST_WIN_NEXT: Array[String] = ["Daily tray unlocked", "Daily goals and board looks unlocked"]
+const NEXT_LOOK: String = "Next look: %s"
+const SIMPLE_OFFER: String = "Switch to Simple board?"
+const SIMPLE_OFFER_SUB: String = "The 3D board is running slowly on this phone. Simple board is the flat board and plays the same. You can change it any time in Settings, Graphics."
+const SIMPLE_YES: String = "Use Simple board"
+const SIMPLE_NO: String = "Keep the 3D board"
+const TIP_STUCK: String = "Want a hint? Tap Hint and the glowing piece can go."
 
 const S_SOUND: String = "Sound"
 const S_EFFECTS: String = "Effects volume"
@@ -108,6 +213,10 @@ const S_TIPS_DONE: String = "Tips will show again"
 const S_RESET: String = "Reset progress"
 const S_RESET_SURE: String = "Tap again to erase all stars"
 const S_RESET_DONE: String = "Progress erased"
+const S_GRAPHICS: String = "Graphics"
+const S_GRAPHICS_LEVELS: Array[String] = ["Auto", "High", "Balanced", "Saver", "Simple board"]
+const S_SHAKE: String = "Screen shake"
+const S_SHAKES: Array[String] = ["Off", "Low", "Full"]
 const S_ON: String = "On"
 const S_OFF: String = "Off"
 const VERSION: String = "Slip Out %s"

@@ -49,14 +49,24 @@ const RECIPES: Dictionary = {
 	],
 	"sheet": [{"wave": "noise", "to": 900.0, "length": 0.14, "gain": 0.18, "attack": 0.04}],
 	"soft": [{"wave": "sine", "from": 330.0, "to": 300.0, "length": 0.08, "gain": 0.3}],
+	"knock": [
+		{"wave": "sine", "from": 240.0, "to": 150.0, "length": 0.09, "gain": 0.45, "attack": 0.001},
+		{"wave": "noise", "to": 1400.0, "length": 0.04, "gain": 0.2},
+	],
 }
-## Haptic patterns: list of [delay seconds, milliseconds].
+## Haptic patterns: list of [delay seconds, milliseconds, amplitude 0..1]. Crisp clicks,
+## strength by importance, never longer than MAX_PULSE_MS per pulse.
 const HAPTICS: Dictionary = {
-	"tick": [[0.0, 12]],
-	"double": [[0.0, 16], [0.09, 16]],
-	"thud": [[0.0, 60]],
-	"success": [[0.0, 18], [0.08, 18], [0.2, 40]],
+	"tick": [[0.0, 12, 0.35]],
+	"select": [[0.0, 15, 0.5]],
+	"thud": [[0.0, 25, 0.8]],
+	"success": [[0.0, 12, 0.5], [0.07, 12, 0.5], [0.14, 12, 0.5]],
+	"error": [[0.0, 20, 0.7], [0.09, 20, 0.7]],
+	"double": [[0.0, 20, 0.7], [0.09, 20, 0.7]],
 }
+const MAX_PULSE_MS: int = 30
+const PITCH_JITTER: float = 0.03
+const DUCK: float = 0.7
 
 var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
@@ -108,7 +118,7 @@ func play(name: String, pitch: float = 1.0) -> void:
 	var p: AudioStreamPlayer = _players[_next]
 	_next = (_next + 1) % _players.size()
 	p.stream = _streams[name]
-	p.pitch_scale = pitch * _rng.randf_range(0.98, 1.02)
+	p.pitch_scale = pitch * _rng.randf_range(1.0 - PITCH_JITTER, 1.0 + PITCH_JITTER)
 	p.play()
 
 
@@ -126,14 +136,26 @@ func haptic(pattern: String) -> void:
 		return
 	for pulse: Array in HAPTICS[pattern]:
 		var delay: float = float(pulse[0])
-		var ms: int = int(pulse[1])
+		var ms: int = mini(int(pulse[1]), MAX_PULSE_MS)
+		var amp: float = float(pulse[2])
 		if delay <= 0.0:
-			Input.vibrate_handheld(ms)
+			Input.vibrate_handheld(ms, amp)
 		else:
-			get_tree().create_timer(delay).timeout.connect(func() -> void: Input.vibrate_handheld(ms))
+			get_tree().create_timer(delay).timeout.connect(func() -> void: Input.vibrate_handheld(ms, amp))
+
+
+## Lowers the music by 30% for a moment, for celebrations.
+func duck(seconds: float) -> void:
+	if not _music.playing:
+		return
+	var base: float = _music.volume_db
+	var tw: Tween = create_tween()
+	tw.tween_property(_music, "volume_db", base + linear_to_db(DUCK), 0.12)
+	tw.tween_interval(seconds)
+	tw.tween_property(_music, "volume_db", base, 0.4)
 
 
 ## Kept for older callers: one short pulse.
 func buzz(ms: int = 25) -> void:
 	if Save.haptics_on():
-		Input.vibrate_handheld(ms)
+		Input.vibrate_handheld(mini(ms, MAX_PULSE_MS))

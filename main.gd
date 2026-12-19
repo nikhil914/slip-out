@@ -23,11 +23,13 @@ func world_colour(world: int) -> Color:
 
 
 func help_picture(i: int) -> Control:
+	if i < 0 and Quality.current() != Quality.Level.SIMPLE:
+		return Hero3D.make(Vector2(Tokens.dp(220), Tokens.dp(100)))
 	return HelpPicture.make(i, Vector2(Tokens.dp(220), Tokens.dp(110 if i >= 0 else 150)))
 
 
 func _level_for(game_key: String) -> SlipLevel:
-	if game_key.begins_with("D"):
+	if game_key.begins_with("D") or game_key.begins_with("P"):
 		return SlipDaily.level_for(game_key.substr(1))
 	return levels.levels[clampi(int(game_key.substr(1)), 0, levels.levels.size() - 1)]
 
@@ -37,6 +39,6 @@ func _index_for(game_key: String) -> int:
 
 
 func _world_for(game_key: String) -> int:
-	if game_key.begins_with("D"):
+	if game_key.begins_with("D") or game_key.begins_with("P"):
 		return SlipDaily.day_number(game_key.substr(1)) % Strings.WORLDS.size()
 	return SlipWorlds.of(_index_for(game_key))

@@ -5,6 +5,8 @@ extends Control
 
 signal finished(won: bool, stars: int, info: Dictionary)
 signal acted(actions: Array[int])
+## Play events for stats and daily goals: "slide" (direction), "combo" (run length), "bump", "spin".
+signal noted(kind: String, value: int)
 
 const HOLD: float = 0.28
 const REACH: float = 0.25
@@ -26,8 +28,6 @@ var _start_hints: int = 0
 var _total: int = 1
 var _time: float = 0.0
 var _pop_t: float = 0.0
-var _cell: float = 60.0
-var _origin: Vector2 = Vector2.ZERO
 var _streak: int = 0
 var _leaving: Array[Dictionary] = []
 var _bumped: Dictionary = {}
@@ -48,13 +48,16 @@ var _row_t: float = -1.0
 var _lost_t: float = -1.0
 var _glow_box: StyleBoxFlat
 var _glowing: bool = false
-var _dim_box: StyleBoxFlat
+var _hint_offer: bool = false
 var _end_t: float = -1.0
 var _tip_t: float = -1.0
+var _clock: EffectsClock = EffectsClock.new()
+var _heart_bits: ParticlePool = ParticlePool.new(16, 0.6, 5)
 var _guide: bool = false
-var _particles: ParticlePool = ParticlePool.new(48, 1.2, 7)
 
 var _canvas: Control
+## Draws the board; 2D or 3D. Rebuilt by set_stage() without touching the game state.
+var stage: SlipStage
 var _access: Control
 var _hearts: Control
 var _left: Label
@@ -84,6 +87,7 @@ func setup(level: SlipLevel, attempts: int, world_index: int, index: int, saved:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_clock = EffectsClock.new(Tokens.reduce_motion, int(Save.get_value("shake", 2)))
 	var box: VBoxContainer = Ui.vbox(Tokens.space(2))
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(box)
@@ -92,10 +96,10 @@ func _ready() -> void:
 	_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
 	_canvas.clip_contents = false
-	_canvas.draw.connect(_draw_board)
 	_canvas.gui_input.connect(_on_board_input)
 	_canvas.resized.connect(_layout)
 	box.add_child(_canvas)
+	set_stage(_make_stage())
 	_access = Control.new()
 	_access.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_access.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -206,30 +210,58 @@ func _tool(kind: String, text: String, cb: Callable) -> Array:
 	return [b, badge]
 
 
+## Puts a new board drawer in place. Timers, board and actions stay as they are.
+func set_stage(next: SlipStage) -> void:
+	if stage != null:
+		_canvas.remove_child(stage)
+		stage.queue_free()
+	stage = next
+	_canvas.add_child(stage)
+	_canvas.move_child(stage, 0)
+	_layout()
+
+
+func _make_stage() -> SlipStage:
+	var level: int = Quality.current()
+	if level == Quality.Level.SIMPLE:
+		return SlipStage2D.new(self)
+	return SlipStage3D.new(self, level)
+
+
+## The piece whose screen reader button has keyboard focus, or null.
+func focused_bar() -> SlipBar:
+	if not is_inside_tree() or _access == null:
+		return null
+	var f: Control = get_viewport().gui_get_focus_owner()
+	if f != null and f.get_parent() == _access and f.has_meta("bar"):
+		return f.get_meta("bar")
+	return null
+
+
 func _layout() -> void:
-	if board == null:
+	if board == null or stage == null or _tip == null:
 		return
-	var s: Vector2 = _canvas.size
-	_cell = floorf(minf(s.x / (board.w + 0.7), (s.y - Tokens.dp(8)) / (board.h + 0.7)))
-	_cell = maxf(_cell, 8.0)
-	_origin = ((s - Vector2(board.w, board.h) * _cell) * 0.5).floor()
+	stage.layout()
 	_place_tip()
 	_rebuild_access()
 
 
 func _process(delta: float) -> void:
 	_time += delta
-	_pop_t += delta
+	## Board effects run on the effects clock so a hit stop can pause them.
+	var fx: float = _clock.advance(delta)
+	_pop_t += fx
 	var reduce: bool = Tokens.reduce_motion
 	for i: int in range(_leaving.size() - 1, -1, -1):
-		_leaving[i]["t"] = float(_leaving[i]["t"]) + delta
+		_leaving[i]["t"] = float(_leaving[i]["t"]) + fx
 		if float(_leaving[i]["t"]) >= BarMotion.slide_time(reduce):
 			_leaving.remove_at(i)
-	_age(_bumped, delta, BarMotion.BUMP)
-	_age(_shaken, delta, maxf(BarMotion.SHAKE, SQUINT))
-	_age(_spun, delta, BarMotion.SPIN)
+	_age(_bumped, fx, BarMotion.BUMP)
+	_age(_shaken, fx, maxf(BarMotion.SHAKE, SQUINT))
+	_age(_spun, fx, BarMotion.SPIN)
+	_heart_bits.step(delta)
 	if _flash_t >= 0.0:
-		_flash_t += delta
+		_flash_t += fx
 		if _flash_t > FLASH:
 			_flash_t = -1.0
 	for i: int in _heart_t.size():
@@ -242,11 +274,13 @@ func _process(delta: float) -> void:
 		if _row_t > BarMotion.PULSE_DELAY + BarMotion.PULSE:
 			_row_t = -1.0
 	if _lost_t >= 0.0:
-		_lost_t += delta
+		_lost_t += fx
 	_hearts.queue_redraw()
 	if heal_glows() or _glowing:
 		_glowing = heal_glows()
 		_heal_btn.queue_redraw()
+	if _hint_offer:
+		_hint_btn.queue_redraw()
 	if _press != null and _preview == null:
 		_press_t += delta
 		if _press_t >= HOLD:
@@ -259,12 +293,14 @@ func _process(delta: float) -> void:
 		_tip_t += delta
 		if _tip_t > TIP_TIME and not _guide:
 			_hide_tip()
-	_particles.step(delta)
+	if stage is SlipStage3D:
+		var sh: Vector3 = _clock.shake()
+		(stage as SlipStage3D).shake = sh
+	stage.tick(fx)
 	if _end_t >= 0.0:
-		_end_t -= delta
+		_end_t -= fx
 		if _end_t < 0.0:
 			_finish()
-	_canvas.queue_redraw()
 
 
 func _age(d: Dictionary, delta: float, limit: float) -> void:
@@ -304,12 +340,12 @@ func _on_board_input(event: InputEvent) -> void:
 					_preview = null
 		_canvas.accept_event()
 	elif event is InputEventMouseMotion and _press != null and _preview == null:
-		if (event as InputEventMouseMotion).position.distance_to(_press_at) > _cell * DRAG_CANCEL:
+		if (event as InputEventMouseMotion).position.distance_to(_press_at) > stage.cell_px() * DRAG_CANCEL:
 			_press = null
 
 
 func _piece_at(p: Vector2) -> int:
-	return SlipDescribe.nearest(board, (p - _origin) / _cell, REACH)
+	return SlipDescribe.nearest(board, stage.to_cell(p), REACH)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -383,9 +419,11 @@ func _tap(index: int) -> void:
 			shape["travel"] = travel
 			_leaving.append(shape)
 			_streak += 1
+			noted.emit("slide", bar.dir)
+			noted.emit("combo", _streak)
 			Sfx.note(_streak - 1)
 			Sfx.haptic("tick")
-			_puff(bar, path)
+			stage.on_left(bar, path)
 			_say(Strings.LIVE_SLID % board.bars.size())
 		SlipBoard.Tap.BUMP:
 			_bumped[bar] = {"t": 0.0, "gap": path.find(block_at)}
@@ -394,8 +432,12 @@ func _tap(index: int) -> void:
 			_flash_cells = path.slice(0, maxi(path.find(block_at) + 1, 1))
 			_flash_t = 0.0
 			_streak = 0
+			noted.emit("bump", 0)
 			_heart_t[clampi(hearts_before - 1, 0, _heart_t.size() - 1)] = 0.0
 			_heart_gain = false
+			stage.on_bump(bar, blocker_bar)
+			_clock.add_trauma(0.45)
+			_break_heart(hearts_before - 1)
 			Sfx.play("bump")
 			Sfx.haptic("thud")
 			_say(Strings.LIVE_BUMP % [block_at.y + 1, block_at.x + 1, board.hearts])
@@ -408,18 +450,22 @@ func _tap(index: int) -> void:
 					_show_tip("bump", Strings.TIP_BUMP)
 		SlipBoard.Tap.SPUN:
 			_spun[bar] = {"t": 0.0}
+			stage.on_spin(bar)
+			noted.emit("spin", 0)
 			Sfx.play("spin")
 			Sfx.haptic("tick")
 			_say(Strings.LIVE_SPIN % Strings.DIR_NAMES[bar.dir])
 			_show_tip("spin", Strings.TIP_SPIN)
 	if board.state == SlipBoard.State.WON:
-		_confetti()
+		_clock.hit_stop(0.07)
+		stage.on_win()
 		_say(Strings.LIVE_WIN % board.stars())
 		_end_t = BarMotion.slide_time(Tokens.reduce_motion) + 0.5
 	elif board.state == SlipBoard.State.LOST:
 		_say(Strings.LIVE_LOSS)
 		lost_blocker = blocker_bar
 		_lost_t = 0.0
+		stage.on_loss()
 		_end_t = 0.8
 	_refresh()
 
@@ -435,6 +481,7 @@ func _on_hint() -> void:
 		return
 	actions.append(SlipRun.HINT)
 	acted.emit(actions)
+	_hint_offer = false
 	_hint = board.bars[i]
 	Sfx.play("hint")
 	Sfx.haptic("tick")
@@ -459,6 +506,14 @@ func _on_heal() -> void:
 	_refresh()
 
 
+func _break_heart(i: int) -> void:
+	if Tokens.reduce_motion or i < 0:
+		return
+	var c: Vector2 = Vector2(Tokens.dp(17) + i * Tokens.dp(34), _hearts.size.y * 0.5)
+	_heart_bits.gravity = Vector2(0, Tokens.dp(260))
+	_heart_bits.burst(c, 6, Tokens.c("danger"), Tokens.dp(70), Tokens.dp(2.5), 0.5, Vector2.UP, PI * 0.8)
+
+
 ## Jumps past the end of a won level so the results sheet comes up now.
 func skip_win() -> bool:
 	if board.state != SlipBoard.State.WON or _end_t <= 0.0:
@@ -475,7 +530,27 @@ func heal_glows() -> bool:
 
 func _finish() -> void:
 	var won: bool = board.state == SlipBoard.State.WON
-	finished.emit(won, board.stars(), {"bumps": board.bumps, "hints": _start_hints - board.hints})
+	var taps: int = 0
+	for a: int in actions:
+		if a >= 0:
+			taps += 1
+	finished.emit(won, board.stars(), {"bumps": board.bumps, "hints": _start_hints - board.hints, "taps": taps, "cells": board.w * board.h})
+
+
+## After three losses on a level: a kind line pointing at the Hint button, once.
+func offer_hint() -> void:
+	if board.hints <= 0:
+		return
+	_hint_offer = true
+	_show_tip("", Strings.TIP_STUCK)
+	_hint_btn.draw.connect(_draw_hint_glow)
+
+
+func _draw_hint_glow() -> void:
+	if not _hint_offer or board.state != SlipBoard.State.PLAYING:
+		return
+	_glow_box.border_color = Color(Tokens.c("gold"), BarMotion.glow(_time, Tokens.reduce_motion))
+	_hint_btn.draw_style_box(_glow_box, Rect2(Vector2.ZERO, _hint_btn.size))
 
 
 # --- feedback --------------------------------------------------------------
@@ -512,7 +587,7 @@ func _place_tip() -> void:
 	_tip.reset_size()
 	_tip.size.x = w
 	var h: float = _tip.size.y
-	var y: float = _origin.y - h - Tokens.dp(6)
+	var y: float = stage.board_rect().position.y - h - Tokens.dp(6)
 	if y < 0.0:
 		y = _canvas.size.y - h - Tokens.dp(4)
 	_tip.position = Vector2((_canvas.size.x - _tip.size.x) * 0.5, y)
@@ -525,24 +600,6 @@ func _hide_tip() -> void:
 
 func _say(text: String) -> void:
 	_live.text = text
-
-
-func _puff(bar: SlipBar, path: Array[Vector2i]) -> void:
-	var edge: Vector2i = path[path.size() - 1] if not path.is_empty() else bar.head
-	var d: Vector2 = Vector2(SlipBar.DIRS[bar.dir])
-	var at: Vector2 = _origin + (Vector2(edge) + Vector2(0.5, 0.5) + d * 0.6) * _cell
-	var n: int = 4 if Tokens.reduce_motion else 9
-	_particles.gravity = Vector2.ZERO
-	_particles.burst(at, n, Color(BoardPalette.piece(bar.dir, bar.spin), 0.8), _cell * 2.2, _cell * 0.09, 0.45, d, PI * 0.45)
-
-
-func _confetti() -> void:
-	if Tokens.reduce_motion:
-		return
-	_particles.gravity = Vector2(0, _cell * 6.0)
-	var centre: Vector2 = _origin + Vector2(board.w, board.h) * _cell * 0.5
-	for k: int in 4:
-		_particles.burst(centre, 10, BoardPalette.PIECES[k], _cell * 7.0, _cell * 0.1, 1.1, Vector2.UP, PI * 0.6)
 
 
 # --- screen reader and keyboard layer --------------------------------------
@@ -565,10 +622,9 @@ func _rebuild_access() -> void:
 		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.accessibility_name = SlipDescribe.describe(board, i)
 		b.set_meta("bar", bar)
-		var ext: Vector2 = PiecePainter.extent(_cell, bar.dir, bar.length, bar.spin)
-		var c: Vector2 = PiecePainter.centre(_origin, _cell, bar.head, bar.dir, bar.length)
-		b.position = c - ext * 0.5
-		b.size = ext
+		var r: Rect2 = stage.piece_rect(bar)
+		b.position = r.position
+		b.size = r.size
 		b.pressed.connect(func() -> void:
 			var at: int = board.bars.find(bar)
 			if at >= 0 and board.state == SlipBoard.State.PLAYING:
@@ -605,6 +661,11 @@ func _draw_hearts() -> void:
 		Icon.heart(_hearts, c, r * s * pulse, col)
 		if i >= full and t >= 0.0 and not _heart_gain:
 			_hearts.draw_line(c + Vector2(-r * 0.1, -r * 0.6), c + Vector2(r * 0.15, r * 0.1), Tokens.c("surface"), Tokens.dp(2))
+	for k: int in _heart_bits.capacity:
+		if _heart_bits.is_alive(k):
+			var pc: Color = _heart_bits.color[k]
+			pc.a *= _heart_bits.fade(k)
+			_hearts.draw_rect(Rect2(_heart_bits.pos[k] - Vector2.ONE * _heart_bits.radius[k], Vector2.ONE * _heart_bits.radius[k] * 2.0), pc)
 
 
 func _draw_heal_glow() -> void:
@@ -614,114 +675,12 @@ func _draw_heal_glow() -> void:
 	_heal_btn.draw_style_box(_glow_box, Rect2(Vector2.ZERO, _heal_btn.size))
 
 
-func _draw_board() -> void:
-	var ci: Control = _canvas
-	var reduce: bool = Tokens.reduce_motion
-	PiecePainter.tray(ci, _origin, _cell, board.w, board.h, world)
-	if _flash_t >= 0.0:
-		var a: float = 0.45 * (1.0 - _flash_t / FLASH)
-		for c: Vector2i in _flash_cells:
-			ci.draw_rect(Rect2(_origin + Vector2(c) * _cell, Vector2(_cell, _cell)).grow(-_cell * 0.1), Color(Tokens.c("danger"), a))
-	var aid: bool = bool(Save.get_value("aid", false))
-	for k: int in board.bars.size():
-		var bar: SlipBar = board.bars[k]
-		var o: Dictionary = {"aid": aid}
-		var d: Vector2 = Vector2(SlipBar.DIRS[bar.dir])
-		var off: Vector2 = Vector2.ZERO
-		if _bumped.has(bar):
-			var e: Dictionary = _bumped[bar]
-			off += d * BarMotion.bump_offset(float(e["t"]), int(e["gap"]), reduce) * _cell
-			o["squint"] = true
-		if _shaken.has(bar):
-			var e2: Dictionary = _shaken[bar]
-			off += Vector2(-d.y, d.x) * BarMotion.shake(float(e2["t"]), reduce) * _cell
-			o["squint"] = float(e2["t"]) < SQUINT
-		if _spun.has(bar):
-			o["angle"] = BarMotion.spin_angle(float((_spun[bar] as Dictionary)["t"]), reduce)
-		o["offset"] = off
-		o["scale"] = BarMotion.pop_scale(_pop_t, BarMotion.pop_delay(bar.head), reduce)
-		o["pressed"] = bar == _press
-		if not reduce:
-			o["blink"] = BarMotion.blink(_time, bar.head.x * 7 + bar.head.y * 13 + k)
-		if bar == _preview:
-			o["look"] = d
-			o["scale"] = float(o["scale"]) * 1.06
-		PiecePainter.piece(ci, _origin, _cell, bar.head, bar.dir, bar.length, bar.spin, o)
-		if _shaken.has(bar) and float((_shaken[bar] as Dictionary)["t"]) < SQUINT:
-			PiecePainter.outline(ci, _origin, _cell, bar.head, bar.dir, bar.length, bar.spin, Tokens.c("danger"), maxf(_cell * 0.06, 2.0), off)
-	if _preview != null and board.bars.has(_preview):
-		PiecePainter.outline(ci, _origin, _cell, _preview.head, _preview.dir, _preview.length, _preview.spin, Tokens.c("text"), maxf(_cell * 0.06, 2.0))
-		_draw_path(ci, _preview)
-	if _hint != null and board.bars.has(_hint):
-		var glow: float = 0.6 + 0.4 * sin(_time * 5.0) if not reduce else 1.0
-		PiecePainter.outline(ci, _origin, _cell, _hint.head, _hint.dir, _hint.length, _hint.spin, Color(Tokens.c("gold"), glow), maxf(_cell * 0.08, 3.0))
-	for e3: Dictionary in _leaving:
-		var t: float = float(e3["t"])
-		var dir: int = int(e3["dir"])
-		var dv: Vector2 = Vector2(SlipBar.DIRS[dir])
-		var o2: Dictionary = {
-			"aid": aid,
-			"offset": dv * BarMotion.slide_offset(t, float(e3["travel"]), reduce) * _cell,
-			"stretch": BarMotion.slide_stretch(t, reduce),
-			"alpha": BarMotion.slide_alpha(t, reduce),
-		}
-		PiecePainter.piece(ci, _origin, _cell, e3["head"], dir, int(e3["length"]), bool(e3["spin"]), o2)
-	for i: int in _particles.capacity:
-		if _particles.is_alive(i):
-			var pc: Color = _particles.color[i]
-			pc.a *= _particles.fade(i)
-			ci.draw_circle(_particles.pos[i], _particles.radius[i], pc)
-	_draw_loss(ci, aid)
-	_draw_pointer(ci)
-
-
-func _draw_loss(ci: CanvasItem, aid: bool) -> void:
-	var a: float = BarMotion.dim(_lost_t, Tokens.reduce_motion)
-	if a <= 0.0:
-		return
-	if _dim_box == null:
-		_dim_box = StyleBoxFlat.new()
-		_dim_box.anti_aliasing = true
-	_dim_box.set_corner_radius_all(int(_cell * 0.36))
-	_dim_box.bg_color = Color(Tokens.c("scrim"), a)
-	ci.draw_style_box(_dim_box, Rect2(_origin, Vector2(board.w, board.h) * _cell).grow(_cell * 0.22))
-	if lost_blocker == null or not board.bars.has(lost_blocker):
-		return
-	var b: SlipBar = lost_blocker
-	PiecePainter.piece(ci, _origin, _cell, b.head, b.dir, b.length, b.spin, {"aid": aid, "squint": true})
-	PiecePainter.outline(ci, _origin, _cell, b.head, b.dir, b.length, b.spin, Tokens.c("danger"), maxf(_cell * 0.08, 3.0))
-
-
-func _draw_path(ci: CanvasItem, bar: SlipBar) -> void:
-	var i: int = board.bars.find(bar)
-	var block: Vector2i = SlipDescribe.block_cell(board, i)
-	var ok: Color = Tokens.c("success")
-	var bad: Color = Tokens.c("danger")
-	for c: Vector2i in board.exit_path(bar):
-		var centre: Vector2 = _origin + (Vector2(c) + Vector2(0.5, 0.5)) * _cell
-		if c == block:
-			var other: SlipBar = board.bars[board.bar_at(c)]
-			PiecePainter.outline(ci, _origin, _cell, other.head, other.dir, other.length, other.spin, bad, maxf(_cell * 0.06, 2.0))
-			var s: float = _cell * 0.18
-			ci.draw_line(centre - Vector2(s, s), centre + Vector2(s, s), bad, maxf(_cell * 0.07, 3.0))
-			ci.draw_line(centre - Vector2(s, -s), centre + Vector2(s, -s), bad, maxf(_cell * 0.07, 3.0))
-			return
-		ci.draw_circle(centre, _cell * 0.09, Color(ok if block.x < 0 else bad, 0.85))
-	var d: Vector2 = Vector2(SlipBar.DIRS[bar.dir])
-	var path: Array[Vector2i] = board.exit_path(bar)
-	var last: Vector2i = path[path.size() - 1] if not path.is_empty() else bar.head
-	var tip: Vector2 = _origin + (Vector2(last) + Vector2(0.5, 0.5) + d * 0.75) * _cell
-	var side: Vector2 = Vector2(-d.y, d.x)
-	ci.draw_colored_polygon(PackedVector2Array([tip + d * _cell * 0.18, tip + side * _cell * 0.16, tip - side * _cell * 0.16]), ok)
-
-
-func _draw_pointer(ci: CanvasItem) -> void:
+## Piece the pointing hand shows: the hint, or a free piece on the first level.
+func pointer_target() -> SlipBar:
 	var target: SlipBar = _hint
 	if _guide and target == null:
 		var f: int = board.free_bar()
 		target = board.bars[f] if f >= 0 else null
 	if target == null or not board.bars.has(target) or board.state != SlipBoard.State.PLAYING:
-		return
-	var c: Vector2 = PiecePainter.centre(_origin, _cell, target.head, target.dir, target.length)
-	var bob: float = 0.0 if Tokens.reduce_motion else sin(_time * 4.0) * _cell * 0.08
-	Icon.hand(ci, c + Vector2(_cell * 0.3, _cell * 0.45 + bob), _cell * 0.6, Tokens.c("text"))
+		return null
+	return target

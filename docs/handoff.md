@@ -9,7 +9,7 @@ Everything needed to pick up Slip Out as its own project, without reading the re
 | Game | Slip Out |
 | Type | Standalone Android app, portrait |
 | Package | `com.redbrickdev.slipout` |
-| Version | 1.0.0 (version code 1) |
+| Version | 1.2.0 (version code 4) |
 | Engine | Godot 4.6.3 stable, GDScript, Compatibility renderer |
 | Tests | GUT 9.6.1, kept in `addons/gut` |
 | Code | [nikhil914/slip-out](https://github.com/nikhil914/slip-out), split out of [`apps/slip_out/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/slip_out) in [nikhil914/rolling-towers](https://github.com/nikhil914/rolling-towers) with its history |
@@ -46,7 +46,7 @@ All paths are relative to the repository root.
 | `export_presets.cfg` | One Android preset. Package `com.redbrickdev.slipout`, arm64-v8a and armeabi-v7a, no Gradle build, app data backup off. Exports exclude `tests/*`, `tools/*`, `addons/*` |
 | `main.tscn`, `main.gd` | Entry scene. `main.gd` extends `Shell` (`kit/shell.gd`) and plugs in the title, levels and game view |
 | `rules/` | Game rules, no Node dependencies: `slip_bar.gd` (SlipBar), `slip_board.gd` (SlipBoard), `slip_generator.gd` (SlipGenerator), `slip_level.gd` (SlipLevel), `slip_level_set.gd` (SlipLevelSet) |
-| `view/` | Thin views that draw rules state and forward input: `slip_view.gd` |
+| `view/` | Thin views that draw rules state and forward input: `slip_view.gd` (play screen), `slip_stage.gd` with `slip_stage_2d.gd` (Simple board) and `slip_stage_3d.gd` (3D board), `mesh_kit.gd`, `mm_batch.gd`, `look_palette.gd`, `look_swatch.gd`, `hero_3d.gd` (home logo) |
 | `data/` | Balance: `levels.tres` (SlipLevelSet, written by `tools/make_levels.gd`) |
 | `tools/` | `make_levels.gd` regenerates the balance data. Run with `godot --headless --path . -s res://tools/make_levels.gd`. The tuning tables live at the top of that script. `test.sh`, `build_apk.sh` and `shot.sh` (+ `shot.gd`) run the tests, export the APK and take screenshots |
 | `tests/unit/` | GUT tests: `test_slip_board.gd` (9 tests), `test_slip_generator.gd` (4 tests, includes a greedy solve over many seeds) |
@@ -89,11 +89,23 @@ Keep the package name and the signing key. Android only installs an update over 
 - All tuning numbers in `.tres`; regenerate with the `tools/` script rather than hand-editing.
 - Seeded `RandomNumberGenerator` and fixed steps, so a level or run replays from its seed.
 - Touch first: hit targets at least 48 dp (about 120 px at 1080 wide); mouse emulation on for desktop.
-- Placeholder art only (`_draw()` shapes, `Label`, `ColorRect`) until an art pass is asked for. UI from Containers.
+- All art is made in code: 2D shapes in `_draw()`, 3D meshes from `MeshKit`, no imported models or textures. UI from Containers.
 - Offline. No ads, analytics, network or plugins without asking the owner.
 - Never use names, art, levels or audio of existing games.
 - Git author `Nik <nikhilranjan914@gmail.com>`, Conventional Commit messages, no tool or assistant attribution anywhere.
 - Never create, read or commit keystores or passwords.
+
+## 1.2.0: 3D board and daily play
+
+Plan and audit: [docs/3d-engagement.md](3d-engagement.md). Screenshots before and after: `docs/screens/3d/`.
+
+- **Board drawing** goes through `SlipStage`. `SlipView` keeps the board, input and all animation timers; a stage only draws them and maps points to cells, so switching Graphics keeps the game as it is. `SlipStage3D` uses a SubViewport sized to the board, an orthographic camera at 60 degrees, one warm sun (shadows on High only), blob shadows under pieces and one MultiMesh per part (about 24 nodes and 8 materials on any board). Taps and screen reader rects use the same projection maths as the camera.
+- **Effects** run on `kit/effects_clock.gd` (hit stop and trauma shake, never `Engine.time_scale`). Reduce motion turns off shake, hit stop, idle motion and confetti.
+- **Quality**: `kit/quality.gd` levels and `kit/quality_watch.gd`, which steps Auto down on slow frames and offers Simple board once on Saver.
+- **Daily play** (`kit/engage.gd` over pure classes in `rules/`): `slip_streak.gd` (two freezes, refill every 7 days played), `slip_goals.gd` (three goals a day, one swap), `slip_looks.gd` (8 looks, unlocked by stars, a world, goal days or daily days), `slip_stats.gd`, `slip_achievements.gd` (15 trophies), `slip_best.gd` (fewest taps per level).
+- **New settings**: Graphics (`graphics`: 0 Auto, 1 High, 2 Balanced, 3 Saver, 4 Simple board), Screen shake (`shake`: 0 Off, 1 Low, 2 Full). Debug builds: tap the version line in Settings five times for an fps, draw call and primitive overlay.
+- **New save keys** (all have defaults, 1.1 saves load unchanged): `graphics`, `graphics_auto`, `simple_offer`, `shake`, `goals`, `goal_sets`, `stats`, `best`, `fails`, `relief`, `look`, `last_open`; `daily` gains `freezes`, `days`, `refill`, `used`.
+- **Tools**: `tools/perf.sh` prints draw calls and primitives for three states; `tools/screens_3d.tscn` takes the before and after screenshots.
 
 ## Open ideas
 
@@ -106,4 +118,4 @@ Keep the package name and the signing key. Android only installs an update over 
 
 Paste this as the first message or the project instructions of a new project for this game:
 
-> You are working on **Slip Out**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.slipout`, current version 1.0.0. The code is at https://github.com/nikhil914/slip-out. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.
+> You are working on **Slip Out**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.slipout`, current version 1.2.0. The code is at https://github.com/nikhil914/slip-out. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.
