@@ -1,0 +1,136 @@
+extends GutTest
+## The 3D board: meshes, mapping between screen and cells, occlusion and budgets.
+
+var levels: SlipLevelSet = load("res://data/levels.tres")
+var _saved: Dictionary
+
+
+func before_each() -> void:
+	_saved = Save.data.duplicate(true)
+	Save.data = Save.defaults()
+
+
+func after_each() -> void:
+	Save.data = _saved
+
+
+func _view(level: int, stage_3d: bool = true) -> SlipView:
+	Save.data["graphics"] = 1 if stage_3d else Quality.SETTING_SIMPLE
+	var v: SlipView = SlipView.new()
+	v.setup(levels.levels[level], levels.attempts_per_cell, SlipWorlds.of(level), level, [])
+	v.size = Vector2(1000, 1500)
+	add_child_autofree(v)
+	await wait_process_frames(3)
+	return v
+
+
+func test_meshes_have_normals_and_stay_small() -> void:
+	for length: int in [1, 2, 3]:
+		var m: Mesh = MeshKit.rounded_box(Vector3(length - 0.14, 0.3, 0.86), 0.1, 2, 0.3)
+		var arr: Array = m.surface_get_arrays(0)
+		assert_not_null(arr[Mesh.ARRAY_NORMAL])
+		assert_eq((arr[Mesh.ARRAY_NORMAL] as PackedVector3Array).size(), (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+		assert_lt(MeshKit.triangles(m), 400)
+	assert_lt(MeshKit.triangles(MeshKit.chamfer_cylinder(0.38, 0.24, 0.06, 24)), 500)
+	assert_lt(MeshKit.triangles(MeshKit.chevron()), 60)
+	assert_lt(MeshKit.triangles(MeshKit.turn_arrow()), 200)
+
+
+func test_rounded_box_fits_its_size() -> void:
+	var m: Mesh = MeshKit.rounded_box(Vector3(2.0, 0.3, 0.8), 0.1, 2)
+	var aabb: AABB = m.get_aabb()
+	assert_almost_eq(aabb.size.x, 2.0, 0.01)
+	assert_almost_eq(aabb.size.y, 0.3, 0.01)
+	assert_almost_eq(aabb.size.z, 0.8, 0.01)
+
+
+func test_view_uses_3d_unless_simple_board() -> void:
+	var v: SlipView = await _view(0)
+	assert_true(v.stage.is_3d())
+	var v2: SlipView = await _view(0, false)
+	assert_false(v2.stage.is_3d())
+
+
+func test_cells_round_trip_and_stay_inside_the_board() -> void:
+	for level: int in [0, 12, 29]:
+		var v: SlipView = await _view(level)
+		var st: SlipStage = v.stage
+		var area: Rect2 = st.board_rect().grow(1.0)
+		for y: int in v.board.h:
+			for x: int in v.board.w:
+				var r: Rect2 = st.cell_rect(Vector2i(x, y))
+				assert_true(area.encloses(r), "cell %d,%d inside" % [x, y])
+				var back: Vector2 = st.to_cell(r.get_center())
+				assert_eq(Vector2i(back.floor()), Vector2i(x, y), "round trip %d,%d" % [x, y])
+				if x + 1 < v.board.w:
+					assert_false(r.grow(-0.5).intersects(st.cell_rect(Vector2i(x + 1, y)).grow(-0.5)))
+				if y + 1 < v.board.h:
+					assert_false(r.grow(-0.5).intersects(st.cell_rect(Vector2i(x, y + 1)).grow(-0.5)))
+
+
+func test_pieces_keep_the_same_order_as_the_flat_board() -> void:
+	var flat: SlipView = await _view(12, false)
+	var deep: SlipView = await _view(12)
+	for i: int in flat.board.bars.size():
+		for j: int in flat.board.bars.size():
+			var a2: Vector2 = flat.stage.piece_rect(flat.board.bars[i]).get_center()
+			var b2: Vector2 = flat.stage.piece_rect(flat.board.bars[j]).get_center()
+			var a3: Vector2 = deep.stage.piece_rect(deep.board.bars[i]).get_center()
+			var b3: Vector2 = deep.stage.piece_rect(deep.board.bars[j]).get_center()
+			if absf(a2.x - b2.x) > 1.0:
+				assert_eq(a2.x < b2.x, a3.x < b3.x)
+			if absf(a2.y - b2.y) > 1.0:
+				assert_eq(a2.y < b2.y, a3.y < b3.y)
+
+
+func test_a_piece_never_hides_the_cell_behind_it() -> void:
+	var v: SlipView = await _view(29)
+	var st: SlipStage3D = v.stage
+	for y: int in v.board.h - 1:
+		for x: int in v.board.w:
+			var top: Vector2 = st.project(Vector3(x + 0.5 - v.board.w * 0.5, SlipStage3D.PIECE_H, y + 0.5 - v.board.h * 0.5))
+			var front: SlipBar = SlipBar.new(Vector2i(x, y + 1), 1, 1)
+			assert_false(st.piece_rect(front).has_point(top), "cell %d,%d" % [x, y])
+
+
+func test_busiest_board_stays_in_budget() -> void:
+	var v: SlipView = await _view(29)
+	var st: SlipStage3D = v.stage
+	assert_eq(v.board.w * v.board.h, 120)
+	assert_lte(st.node_count(), 70)
+	assert_lte(st.material_count(), 8)
+
+
+func test_switching_to_simple_board_keeps_the_game() -> void:
+	var v: SlipView = await _view(12)
+	v.call("_tap", v.board.free_bar())
+	var bars: int = v.board.bars.size()
+	var acts: Array[int] = v.actions.duplicate()
+	v.set_stage(SlipStage2D.new(v))
+	await wait_process_frames(2)
+	assert_false(v.stage.is_3d())
+	v.set_stage(SlipStage3D.new(v, Quality.Level.BALANCED))
+	await wait_process_frames(2)
+	assert_true(v.stage.is_3d())
+	assert_eq(v.board.bars.size(), bars)
+	assert_eq(v.actions, acts)
+	var access: Control = v.get("_access")
+	assert_eq(access.get_child_count(), bars)
+
+
+func test_taps_on_3d_pieces_hit_the_right_piece() -> void:
+	var v: SlipView = await _view(12)
+	for i: int in v.board.bars.size():
+		var bar: SlipBar = v.board.bars[i]
+		var r: Rect2 = v.stage.cell_rect(bar.head)
+		assert_eq(v.call("_piece_at", r.get_center()), i)
+
+
+func test_quality_levels_map_from_the_setting() -> void:
+	assert_eq(Quality.level_for(0, 1), Quality.Level.BALANCED)
+	assert_eq(Quality.level_for(1, 2), Quality.Level.HIGH)
+	assert_eq(Quality.level_for(4, 0), Quality.Level.SIMPLE)
+	assert_true(Quality.shadows(Quality.Level.HIGH))
+	assert_false(Quality.shadows(Quality.Level.BALANCED))
+	assert_false(Quality.msaa(Quality.Level.SAVER))
+	assert_lt(Quality.render_scale(Quality.Level.SAVER), Quality.render_scale(Quality.Level.HIGH))

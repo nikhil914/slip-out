@@ -16,6 +16,7 @@ const SETTINGS: Dictionary = {
 	"reduce_motion": -1,
 	"aid": false,
 	"left_handed": false,
+	"graphics": 0,
 }
 
 var data: Dictionary = {}

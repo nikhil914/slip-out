@@ -216,7 +216,20 @@ func set_stage(next: SlipStage) -> void:
 
 
 func _make_stage() -> SlipStage:
-	return SlipStage2D.new(self)
+	var level: int = Quality.current()
+	if level == Quality.Level.SIMPLE:
+		return SlipStage2D.new(self)
+	return SlipStage3D.new(self, level)
+
+
+## The piece whose screen reader button has keyboard focus, or null.
+func focused_bar() -> SlipBar:
+	if not is_inside_tree() or _access == null:
+		return null
+	var f: Control = get_viewport().gui_get_focus_owner()
+	if f != null and f.get_parent() == _access and f.has_meta("bar"):
+		return f.get_meta("bar")
+	return null
 
 
 func _layout() -> void:

@@ -301,6 +301,7 @@ func show_settings() -> void:
 	list.add_child(_choice(Strings.S_THEME, "theme", Strings.S_THEMES))
 	list.add_child(_choice(Strings.S_TEXT, "text_size", Strings.S_TEXTS))
 	list.add_child(_motion_toggle())
+	list.add_child(_choice(Strings.S_GRAPHICS, "graphics", Strings.S_GRAPHICS_LEVELS))
 	list.add_child(_toggle(Strings.S_AID, "aid", false))
 	list.add_child(_toggle(Strings.S_LEFT, "left_handed", false))
 	var tips: Button = _row_button(Strings.S_TIPS, "")
