@@ -64,6 +64,17 @@ func _run() -> void:
 	await _fresh(2, {"aid": true, "stars": _stars(25)})
 	main.start_game(25)
 	await _shot("14-patterns", 40)
+	await _fresh(2, {"stars": _stars(12)})
+	main.start_game(12)
+	await _frames(40)
+	view = _view()
+	view.board.refunds = 1
+	var stuck: int = _blocked(view.board, false)
+	view.call("_tap", stuck)
+	view.call("_tap", stuck)
+	await _shot("15-last-heart", 38)
+	view.call("_tap", stuck)
+	await _shot("16-loss-dim", 26)
 
 
 ## A new main scene on a clean save with the given theme (1 light, 2 dark).

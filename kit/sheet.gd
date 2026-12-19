@@ -3,6 +3,8 @@ extends Control
 ## Bottom sheet over a dimmed screen. Slides up; fades with reduce motion.
 
 signal closed
+## Any press on the screen while the sheet is open. Buttons still get the press too.
+signal tapped
 
 var content: VBoxContainer
 var _panel: PanelContainer
@@ -50,6 +52,12 @@ func _init() -> void:
 func _fit() -> void:
 	var room: float = (size.y if size.y > 0.0 else get_viewport_rect().size.y) * 0.85
 	_scroll.custom_minimum_size.y = minf(content.get_combined_minimum_size().y, room)
+
+
+func _input(event: InputEvent) -> void:
+	var mb: InputEventMouseButton = event as InputEventMouseButton
+	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+		tapped.emit()
 
 
 func open() -> void:

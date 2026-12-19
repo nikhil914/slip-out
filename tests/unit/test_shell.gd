@@ -86,3 +86,71 @@ func test_hint_and_heal_tips_explain_when_unusable() -> void:
 	var view: SlipView = _view()
 	view.call("_on_heal")
 	assert_eq((view.get("_tip_label") as Label).text, Strings.HEAL_NONE)
+
+
+func _blocked(view: SlipView) -> int:
+	for i: int in view.board.bars.size():
+		if not view.board.bars[i].spin and SlipDescribe.blocker(view.board, i) >= 0:
+			return i
+	return -1
+
+
+func test_one_heart_left_pulses_and_heal_glows() -> void:
+	main.start_game(12)
+	await wait_process_frames(2)
+	var view: SlipView = _view()
+	var i: int = _blocked(view)
+	assert_gte(i, 0, "level 13 has a blocked piece")
+	view.board.refunds = 1
+	view.call("_tap", i)
+	assert_false(view.heal_glows())
+	assert_lt(float(view.get("_row_t")), 0.0)
+	view.call("_tap", i)
+	assert_eq(view.board.hearts, 1)
+	assert_eq(float(view.get("_row_t")), 0.0)
+	assert_true(view.heal_glows())
+	view.call("_on_heal")
+	assert_false(view.heal_glows())
+
+
+func test_loss_dims_board_and_keeps_blocker() -> void:
+	main.start_game(12)
+	await wait_process_frames(2)
+	var view: SlipView = _view()
+	var i: int = _blocked(view)
+	var blocker: SlipBar = view.board.bars[SlipDescribe.blocker(view.board, i)]
+	for k: int in 3:
+		view.call("_tap", i)
+	assert_eq(view.board.state, SlipBoard.State.LOST)
+	assert_eq(view.lost_blocker, blocker)
+	assert_false(view.heal_glows())
+	await wait_process_frames(3)
+	assert_gt(BarMotion.dim(float(view.get("_lost_t")), false), 0.0)
+
+
+func test_tap_skips_to_the_win_sheet() -> void:
+	main.start_game(0)
+	await wait_process_frames(2)
+	var view: SlipView = _view()
+	while view.board.state == SlipBoard.State.PLAYING:
+		view.call("_tap", view.board.free_bar())
+	assert_eq(view.board.state, SlipBoard.State.WON)
+	assert_true(view.skip_win())
+	assert_false(view.skip_win())
+	await wait_process_frames(3)
+	var sheets: Array[Node] = main.find_children("*", "Sheet", true, false)
+	assert_eq(sheets.size(), 1)
+	assert_true((sheets[0] as Sheet).has_meta("results"))
+
+
+func test_tap_shows_all_stars_at_once() -> void:
+	var row: StarRow = StarRow.new()
+	add_child_autofree(row)
+	watch_signals(row)
+	row.reveal(3, 0.3)
+	assert_true(row.is_revealing())
+	assert_true(row.skip())
+	assert_false(row.is_revealing())
+	assert_false(row.skip())
+	await wait_seconds(1.3)
+	assert_signal_emit_count(row, "star_shown", 1)

@@ -30,8 +30,10 @@ Built from `docs/ui-redesign-prompt.md`. Rules, level data and balance are uncha
 | A20 | Done | Board fills the width; gap taps pick a piece within 0.25 cell of its edge |
 | A21 | Done | Daily tray from the generator, streak, best streak, copy result |
 
-Not done yet: one-heart-left pulse with the Heal glow, tap-to-skip on the win sheet, dimming
-the board on a loss. All three are polish on top of what is here.
+The three extras left out of 1.1.0 came in 1.1.1: the hearts row pulses once and Heal glows
+while one heart is left and a heal is spare; a tap (or Enter, Space, Esc) during the win
+skips to the results sheet, and a tap on the sheet shows every star at once; on a loss the
+board dims and the piece that blocked the last move stays outlined.
 
 ## Phase log
 
@@ -48,6 +50,9 @@ the board on a loss. All three are polish on top of what is here.
   `test_shell`.
 - P6 Retention: `SlipDaily`, streak, share line, `SlipRun` resume. Tests: `test_slip_daily`
   (a year of dailies is solvable), `test_slip_run` (replay equals the live board).
+- P7 Extras (1.1.1): `BarMotion.row_pulse`, `glow` and `dim`; `SlipView.skip_win`,
+  `heal_glows` and `lost_blocker`; `StarRow.skip`; `Sheet.tapped`. Tests in `test_bar_motion`
+  and `test_shell`.
 
 Screenshots: run `tools/screenshots.tscn` (see the header of `tools/screenshots.gd`); they go
 to `docs/screens/`.
@@ -56,4 +61,5 @@ to `docs/screens/`.
 
 Hold preview feel, TalkBack on the piece buttons, haptics strength, music level against the
 effects, text size 1.3x on a small phone, and whether "Reduce motion: System" reads the phone
-setting (on the Linux machine used for screenshots it reported on).
+setting (on the Linux machine used for screenshots it reported on). For 1.1.1: whether the
+Heal glow reads clearly at one heart, and whether tapping to skip the win feels right.

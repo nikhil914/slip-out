@@ -19,6 +19,8 @@ var board: SlipBoard
 var actions: Array[int] = []
 var level_index: int = -1
 var world: int = 0
+## The piece that stopped the last move of a lost level; it stays outlined over the dim.
+var lost_blocker: SlipBar = null
 
 var _start_hints: int = 0
 var _total: int = 1
@@ -42,6 +44,11 @@ var _preview_left: float = -1.0
 var _preview_said: bool = false
 var _heart_t: Array[float] = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
 var _heart_gain: bool = false
+var _row_t: float = -1.0
+var _lost_t: float = -1.0
+var _glow_box: StyleBoxFlat
+var _glowing: bool = false
+var _dim_box: StyleBoxFlat
 var _end_t: float = -1.0
 var _tip_t: float = -1.0
 var _guide: bool = false
@@ -152,6 +159,13 @@ func _tools() -> HBoxContainer:
 	_hint_count = hint[1]
 	_heal_btn = heal[0]
 	_heal_count = heal[1]
+	_glow_box = StyleBoxFlat.new()
+	_glow_box.draw_center = false
+	_glow_box.set_corner_radius_all(999)
+	_glow_box.set_border_width_all(int(Tokens.dp(3)))
+	_glow_box.set_expand_margin_all(Tokens.dp(3))
+	_glow_box.anti_aliasing = true
+	_heal_btn.draw.connect(_draw_heal_glow)
 	var left_handed: bool = bool(Save.get_value("left_handed", false))
 	var gap: Control = Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -223,7 +237,16 @@ func _process(delta: float) -> void:
 			_heart_t[i] += delta
 			if _heart_t[i] > HEART_ANIM:
 				_heart_t[i] = -1.0
+	if _row_t >= 0.0:
+		_row_t += delta
+		if _row_t > BarMotion.PULSE_DELAY + BarMotion.PULSE:
+			_row_t = -1.0
+	if _lost_t >= 0.0:
+		_lost_t += delta
 	_hearts.queue_redraw()
+	if heal_glows() or _glowing:
+		_glowing = heal_glows()
+		_heal_btn.queue_redraw()
 	if _press != null and _preview == null:
 		_press_t += delta
 		if _press_t >= HOLD:
@@ -255,6 +278,11 @@ func _age(d: Dictionary, delta: float, limit: float) -> void:
 # --- input -----------------------------------------------------------------
 
 func _on_board_input(event: InputEvent) -> void:
+	if board.state == SlipBoard.State.WON:
+		var press: InputEventMouseButton = event as InputEventMouseButton
+		if press != null and press.pressed and skip_win():
+			_canvas.accept_event()
+		return
 	if board.state != SlipBoard.State.PLAYING:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
@@ -287,7 +315,11 @@ func _piece_at(p: Vector2) -> int:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.is_pressed() or (event as InputEventKey).echo:
 		return
-	match (event as InputEventKey).keycode:
+	var key: Key = (event as InputEventKey).keycode
+	if board.state == SlipBoard.State.WON and key in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE] and skip_win():
+		get_viewport().set_input_as_handled()
+		return
+	match key:
 		KEY_H:
 			_on_hint()
 		KEY_E:
@@ -367,6 +399,8 @@ func _tap(index: int) -> void:
 			Sfx.play("bump")
 			Sfx.haptic("thud")
 			_say(Strings.LIVE_BUMP % [block_at.y + 1, block_at.x + 1, board.hearts])
+			if board.state == SlipBoard.State.PLAYING and board.hearts == 1:
+				_row_t = 0.0
 			if board.state == SlipBoard.State.PLAYING:
 				if board.refunds > 0 and not Save.tip_seen("heal"):
 					_show_tip("heal", Strings.TIP_HEAL)
@@ -384,6 +418,8 @@ func _tap(index: int) -> void:
 		_end_t = BarMotion.slide_time(Tokens.reduce_motion) + 0.5
 	elif board.state == SlipBoard.State.LOST:
 		_say(Strings.LIVE_LOSS)
+		lost_blocker = blocker_bar
+		_lost_t = 0.0
 		_end_t = 0.8
 	_refresh()
 
@@ -421,6 +457,20 @@ func _on_heal() -> void:
 	Sfx.haptic("success")
 	_say(Strings.LIVE_HEAL % board.hearts)
 	_refresh()
+
+
+## Jumps past the end of a won level so the results sheet comes up now.
+func skip_win() -> bool:
+	if board.state != SlipBoard.State.WON or _end_t <= 0.0:
+		return false
+	_end_t = 0.0
+	_leaving.clear()
+	return true
+
+
+## True while one heart is left and a heal can bring one back.
+func heal_glows() -> bool:
+	return board.state == SlipBoard.State.PLAYING and board.hearts == 1 and board.refunds > 0 and board.bumps > 0
 
 
 func _finish() -> void:
@@ -539,6 +589,7 @@ func _draw_hearts() -> void:
 	var y: float = _hearts.size.y * 0.5
 	var full: int = board.hearts
 	var shown: int = maxi(3, full)
+	var pulse: float = BarMotion.row_pulse(_row_t, Tokens.reduce_motion) if _row_t >= 0.0 else 1.0
 	for i: int in shown:
 		var c: Vector2 = Vector2(Tokens.dp(17) + i * Tokens.dp(34), y)
 		var s: float = 1.0
@@ -551,9 +602,16 @@ func _draw_hearts() -> void:
 				c.x += sin(u * TAU * 3.0) * Tokens.dp(3) * (1.0 - u)
 		if i >= full:
 			col = Tokens.c("outline")
-		Icon.heart(_hearts, c, r * s, col)
+		Icon.heart(_hearts, c, r * s * pulse, col)
 		if i >= full and t >= 0.0 and not _heart_gain:
 			_hearts.draw_line(c + Vector2(-r * 0.1, -r * 0.6), c + Vector2(r * 0.15, r * 0.1), Tokens.c("surface"), Tokens.dp(2))
+
+
+func _draw_heal_glow() -> void:
+	if not heal_glows():
+		return
+	_glow_box.border_color = Color(Tokens.c("gold"), BarMotion.glow(_time, Tokens.reduce_motion))
+	_heal_btn.draw_style_box(_glow_box, Rect2(Vector2.ZERO, _heal_btn.size))
 
 
 func _draw_board() -> void:
@@ -613,7 +671,25 @@ func _draw_board() -> void:
 			var pc: Color = _particles.color[i]
 			pc.a *= _particles.fade(i)
 			ci.draw_circle(_particles.pos[i], _particles.radius[i], pc)
+	_draw_loss(ci, aid)
 	_draw_pointer(ci)
+
+
+func _draw_loss(ci: CanvasItem, aid: bool) -> void:
+	var a: float = BarMotion.dim(_lost_t, Tokens.reduce_motion)
+	if a <= 0.0:
+		return
+	if _dim_box == null:
+		_dim_box = StyleBoxFlat.new()
+		_dim_box.anti_aliasing = true
+	_dim_box.set_corner_radius_all(int(_cell * 0.36))
+	_dim_box.bg_color = Color(Tokens.c("scrim"), a)
+	ci.draw_style_box(_dim_box, Rect2(_origin, Vector2(board.w, board.h) * _cell).grow(_cell * 0.22))
+	if lost_blocker == null or not board.bars.has(lost_blocker):
+		return
+	var b: SlipBar = lost_blocker
+	PiecePainter.piece(ci, _origin, _cell, b.head, b.dir, b.length, b.spin, {"aid": aid, "squint": true})
+	PiecePainter.outline(ci, _origin, _cell, b.head, b.dir, b.length, b.spin, Tokens.c("danger"), maxf(_cell * 0.08, 3.0))
 
 
 func _draw_path(ci: CanvasItem, bar: SlipBar) -> void:
