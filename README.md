@@ -4,6 +4,8 @@ Arrow path-clearing puzzle. A tight grid of arrow bars. Tap a bar and it slides 
 
 Offline, no ads, no data collection. Android only, portrait. Package `com.redbrickdev.slipout`.
 
+Current version: 1.2.0 (3D wooden board, daily goals, streak freezes, board looks and trophies).
+
 ## Download
 
 Version 1.0.0: [slip-out-1.0.0.apk](https://github.com/nikhil914/rolling-towers/releases/download/apps-v1.0.0/slip-out-1.0.0.apk), released from the rolling-towers repository before the game moved here. Later versions are on this repository's [releases page](https://github.com/nikhil914/slip-out/releases).
@@ -16,6 +18,7 @@ Godot 4.6.3 stable, GDScript with static typing, Compatibility renderer, GUT 9.6
 tools/test.sh               # GUT suite plus a 600-frame headless boot; fails on any error or warning
 tools/build_apk.sh          # unsigned release APK in build/
 tools/shot.sh out.png 1     # screenshot of level 1 under xvfb
+tools/perf.sh               # draw calls and primitives of the 3D board in three states
 godot --headless --path . -s res://tools/make_levels.gd   # regenerate the balance data in data/
 ```
 
