@@ -5,6 +5,8 @@ extends Control
 
 signal finished(won: bool, stars: int, info: Dictionary)
 signal acted(actions: Array[int])
+## Play events for stats and daily goals: "slide" (direction), "combo" (run length), "bump", "spin".
+signal noted(kind: String, value: int)
 
 const HOLD: float = 0.28
 const REACH: float = 0.25
@@ -46,6 +48,7 @@ var _row_t: float = -1.0
 var _lost_t: float = -1.0
 var _glow_box: StyleBoxFlat
 var _glowing: bool = false
+var _hint_offer: bool = false
 var _end_t: float = -1.0
 var _tip_t: float = -1.0
 var _clock: EffectsClock = EffectsClock.new()
@@ -276,6 +279,8 @@ func _process(delta: float) -> void:
 	if heal_glows() or _glowing:
 		_glowing = heal_glows()
 		_heal_btn.queue_redraw()
+	if _hint_offer:
+		_hint_btn.queue_redraw()
 	if _press != null and _preview == null:
 		_press_t += delta
 		if _press_t >= HOLD:
@@ -414,6 +419,8 @@ func _tap(index: int) -> void:
 			shape["travel"] = travel
 			_leaving.append(shape)
 			_streak += 1
+			noted.emit("slide", bar.dir)
+			noted.emit("combo", _streak)
 			Sfx.note(_streak - 1)
 			Sfx.haptic("tick")
 			stage.on_left(bar, path)
@@ -425,6 +432,7 @@ func _tap(index: int) -> void:
 			_flash_cells = path.slice(0, maxi(path.find(block_at) + 1, 1))
 			_flash_t = 0.0
 			_streak = 0
+			noted.emit("bump", 0)
 			_heart_t[clampi(hearts_before - 1, 0, _heart_t.size() - 1)] = 0.0
 			_heart_gain = false
 			stage.on_bump(bar, blocker_bar)
@@ -443,6 +451,7 @@ func _tap(index: int) -> void:
 		SlipBoard.Tap.SPUN:
 			_spun[bar] = {"t": 0.0}
 			stage.on_spin(bar)
+			noted.emit("spin", 0)
 			Sfx.play("spin")
 			Sfx.haptic("tick")
 			_say(Strings.LIVE_SPIN % Strings.DIR_NAMES[bar.dir])
@@ -472,6 +481,7 @@ func _on_hint() -> void:
 		return
 	actions.append(SlipRun.HINT)
 	acted.emit(actions)
+	_hint_offer = false
 	_hint = board.bars[i]
 	Sfx.play("hint")
 	Sfx.haptic("tick")
@@ -520,7 +530,27 @@ func heal_glows() -> bool:
 
 func _finish() -> void:
 	var won: bool = board.state == SlipBoard.State.WON
-	finished.emit(won, board.stars(), {"bumps": board.bumps, "hints": _start_hints - board.hints})
+	var taps: int = 0
+	for a: int in actions:
+		if a >= 0:
+			taps += 1
+	finished.emit(won, board.stars(), {"bumps": board.bumps, "hints": _start_hints - board.hints, "taps": taps, "cells": board.w * board.h})
+
+
+## After three losses on a level: a kind line pointing at the Hint button, once.
+func offer_hint() -> void:
+	if board.hints <= 0:
+		return
+	_hint_offer = true
+	_show_tip("", Strings.TIP_STUCK)
+	_hint_btn.draw.connect(_draw_hint_glow)
+
+
+func _draw_hint_glow() -> void:
+	if not _hint_offer or board.state != SlipBoard.State.PLAYING:
+		return
+	_glow_box.border_color = Color(Tokens.c("gold"), BarMotion.glow(_time, Tokens.reduce_motion))
+	_hint_btn.draw_style_box(_glow_box, Rect2(Vector2.ZERO, _hint_btn.size))
 
 
 # --- feedback --------------------------------------------------------------

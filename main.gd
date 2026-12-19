@@ -27,7 +27,7 @@ func help_picture(i: int) -> Control:
 
 
 func _level_for(game_key: String) -> SlipLevel:
-	if game_key.begins_with("D"):
+	if game_key.begins_with("D") or game_key.begins_with("P"):
 		return SlipDaily.level_for(game_key.substr(1))
 	return levels.levels[clampi(int(game_key.substr(1)), 0, levels.levels.size() - 1)]
 
@@ -37,6 +37,6 @@ func _index_for(game_key: String) -> int:
 
 
 func _world_for(game_key: String) -> int:
-	if game_key.begins_with("D"):
+	if game_key.begins_with("D") or game_key.begins_with("P"):
 		return SlipDaily.day_number(game_key.substr(1)) % Strings.WORLDS.size()
 	return SlipWorlds.of(_index_for(game_key))

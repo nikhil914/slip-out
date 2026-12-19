@@ -33,10 +33,10 @@ func defaults() -> Dictionary:
 	return d
 
 
-func load_data() -> void:
+func load_data(path: String = PATH) -> void:
 	data = defaults()
 	# A leftover .tmp is a finished write that was not renamed yet; .bak is the save before it.
-	for candidate: String in [PATH, PATH + ".tmp", PATH + ".bak"]:
+	for candidate: String in [path, path + ".tmp", path + ".bak"]:
 		if not FileAccess.file_exists(candidate):
 			continue
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(candidate))

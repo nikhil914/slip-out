@@ -13,6 +13,7 @@ var _level: int = 0
 var _key: String = ""
 var _game: Control
 var _reset_armed: bool = false
+var _away: int = 0
 
 
 func level_count() -> int:
@@ -52,8 +53,15 @@ func _ready() -> void:
 	_root = MarginContainer.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
+	Engage.level_count = level_count()
+	Save.put("daily", SlipStreak.migrate(Save.get_value("daily", {})))
+	_away = Engage.days_away()
 	apply_settings()
-	show_home()
+	# A first launch goes straight to level 1; home and its extras come after the first win.
+	if Save.total_stars() == 0 and Save.run().is_empty() and level_count() > 0:
+		start_game(0)
+	else:
+		show_home()
 
 
 func apply_settings() -> void:
@@ -66,6 +74,7 @@ func apply_settings() -> void:
 	var rm: int = int(Save.get_value("reduce_motion", -1))
 	Tokens.reduce_motion = DisplayServer.accessibility_should_reduce_animation() if rm < 0 else rm == 1
 	theme = Ui.theme()
+	Engage.apply_look()
 	_bg.color = Tokens.c("bg")
 	var pad: int = Tokens.space(4)
 	for side: String in ["left", "right", "bottom"]:
@@ -109,27 +118,48 @@ func go_back() -> void:
 
 func show_home() -> void:
 	_set_screen("home")
-	var box: VBoxContainer = Ui.vbox(Tokens.space(4))
+	var extras: bool = Engage.extras_open()
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var box: VBoxContainer = Ui.vbox(Tokens.space(3))
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var top: HBoxContainer = Ui.hbox()
 	top.add_child(Ui.spacer())
 	top.add_child(Icon.button("help", Strings.HELP, show_help))
 	top.add_child(Icon.button("gear", Strings.SETTINGS, show_settings))
 	box.add_child(top)
-	box.add_child(Ui.spacer())
+	if _away >= 2 and extras:
+		box.add_child(Ui.label(Strings.WELCOME, "title", "primary"))
+		_away = 0
 	var logo: Control = help_picture(-1)
-	logo.custom_minimum_size = Vector2(0, Tokens.dp(130))
+	logo.custom_minimum_size = Vector2(0, Tokens.dp(120))
 	box.add_child(logo)
 	box.add_child(Ui.label(Strings.APP, "display", "text"))
-	box.add_child(Ui.label(Strings.TAGLINE, "body", "text_muted"))
-	box.add_child(Ui.spacer())
+	if not extras:
+		box.add_child(Ui.label(Strings.TAGLINE, "body", "text_muted"))
+	box.add_child(Ui.spacer(Tokens.dp(4)))
 	var stars: PackedInt32Array = Save.star_list(level_count())
 	var cont: Button = _continue_card(stars)
 	box.add_child(cont)
-	box.add_child(_daily_card())
-	box.add_child(Ui.button(Strings.LEVELS, func() -> void: show_levels(), true))
+	if extras:
+		box.add_child(_daily_card())
+		box.add_child(_goals_card())
+	var row: HBoxContainer = Ui.hbox(Tokens.space(2))
+	var lv: Button = Ui.button(Strings.LEVELS, func() -> void: show_levels(), true)
+	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lv)
+	if extras:
+		var looks: Button = Ui.button(Strings.LOOKS, show_looks, true)
+		looks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(looks)
+		var tro: Button = Ui.button(Strings.TROPHIES_TITLE, show_trophies, true)
+		tro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(tro)
+	box.add_child(row)
 	box.add_child(Ui.label(Strings.STARS_TOTAL % [Save.total_stars(), level_count() * 3], "label", "text_muted"))
-	box.add_child(Ui.spacer(Tokens.dp(8)))
-	_root.add_child(box)
+	scroll.add_child(box)
+	_root.add_child(scroll)
 	cont.grab_focus.call_deferred(true)
 
 
@@ -185,15 +215,187 @@ func _continue_card(stars: PackedInt32Array) -> Button:
 
 func _daily_card() -> Button:
 	var today: String = SlipDaily.today_key()
-	var d: Dictionary = Save.get_value("daily", {})
-	var streak: int = SlipDaily.live_streak(str(d.get("last", "")), int(d.get("streak", 0)), today)
+	var d: Dictionary = Engage.daily()
+	var streak: int = SlipStreak.live(d, today)
 	var done: Dictionary = d.get("stars", {})
-	var sub: String = Strings.DAILY_SUB % streak
+	var sub: String = Strings.DAILY_STREAK % [streak, int(d["best"]), int(d["freezes"])]
 	if done.has(today):
-		sub = Strings.DAILY_DONE % [int(done[today]), streak]
+		sub = Strings.DAILY_DONE_STREAK % [int(done[today]), streak]
+	elif SlipStreak.pending_freezes(d, today) > 0:
+		sub = "%s %s" % [sub, Strings.FREEZE_WILL]
 	var run: Dictionary = Save.run()
 	var resume: bool = str(run.get("key", "")) == "D" + today
-	return _card("calendar", Strings.DAILY, sub, false, func() -> void: start_daily(resume))
+	var b: Button = _card("calendar", Strings.DAILY, sub, false, func() -> void:
+		if done.has(today):
+			show_past()
+		else:
+			start_daily(resume))
+	return b
+
+
+func _goals_card() -> Button:
+	var g: Dictionary = Engage.goals()
+	var n: int = 0
+	for id: Variant in g["ids"]:
+		if SlipGoals.is_complete(g, str(id)):
+			n += 1
+	var sub: String = Strings.GOALS_DONE_SUB if n >= 3 else Strings.GOALS_SUB % n
+	return _card("check", Strings.GOALS_TITLE, sub, false, show_goals)
+
+
+func show_goals() -> void:
+	var sheet: Sheet = _open_sheet()
+	sheet.content.add_child(Ui.label(Strings.GOALS_TITLE, "headline", "text"))
+	sheet.content.add_child(Ui.label(Strings.GOALS_HELP, "label", "text_muted"))
+	var g: Dictionary = Engage.goals()
+	var first: Control = null
+	for i: int in (g["ids"] as Array).size():
+		var id: String = str(g["ids"][i])
+		var def: Dictionary = SlipGoals.goal(id)
+		var row: HBoxContainer = Ui.hbox(Tokens.space(2))
+		var done: bool = SlipGoals.is_complete(g, id)
+		var icon: Icon = Icon.make("check" if done else "star", Tokens.c("success") if done else Tokens.c("outline"), Tokens.dp(24))
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(icon)
+		var target: int = int(def["target"])
+		var text: String = Strings.GOAL_ROW % [Strings.GOALS.get(id, id), mini(SlipGoals.value(g, id), target), target]
+		var l: Label = Ui.label(text, "body", "text", HORIZONTAL_ALIGNMENT_LEFT)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(l)
+		if SlipGoals.can_swap(g, i):
+			var idx: int = i
+			var sw: Button = Ui.button(Strings.SWAP, func() -> void:
+				Engage.swap_goal(idx)
+				show_goals(), true)
+			sw.accessibility_name = "%s, %s" % [Strings.SWAP, Strings.GOALS.get(id, id)]
+			row.add_child(sw)
+			if first == null:
+				first = sw
+		row.accessibility_name = text
+		sheet.content.add_child(row)
+	if bool(g.get("swapped", false)):
+		sheet.content.add_child(Ui.label(Strings.SWAP_USED, "caption", "text_muted"))
+	var ok: Button = Ui.button(Strings.BACK, func() -> void:
+		_close_sheet()
+		show_home())
+	sheet.content.add_child(ok)
+	(first if first != null else ok).grab_focus.call_deferred(true)
+
+
+func show_past() -> void:
+	var sheet: Sheet = _open_sheet()
+	sheet.content.add_child(Ui.label(Strings.PAST, "headline", "text"))
+	sheet.content.add_child(Ui.label(Strings.PAST_SUB, "label", "text_muted"))
+	var done: Dictionary = Engage.daily().get("stars", {})
+	var today: String = SlipDaily.today_key()
+	var first: Button = null
+	if done.has(today):
+		first = Ui.button(Strings.PRACTICE_TITLE % today, func() -> void: start_practice(today), true)
+		sheet.content.add_child(first)
+	for day: String in Engage.past_days():
+		var state: String = Strings.PAST_DONE % int(done[day]) if done.has(day) else Strings.PAST_NEW
+		var key: String = day
+		var b: Button = Ui.button(Strings.PAST_ROW % [day, state], func() -> void: start_practice(key), true)
+		sheet.content.add_child(b)
+		if first == null:
+			first = b
+	var ok: Button = Ui.button(Strings.BACK, _close_sheet)
+	sheet.content.add_child(ok)
+	first.grab_focus.call_deferred(true)
+
+
+func show_looks() -> void:
+	var sheet: Sheet = _open_sheet()
+	sheet.content.add_child(Ui.label(Strings.LOOKS, "headline", "text"))
+	sheet.content.add_child(Ui.label(Strings.LOOKS_HELP, "label", "text_muted"))
+	var progress: Dictionary = Engage.looks_progress()
+	var first: Button = null
+	for kind: String in SlipLooks.KINDS:
+		sheet.content.add_child(Ui.label(Strings.LOOK_KINDS[kind], "title", "text", HORIZONTAL_ALIGNMENT_LEFT))
+		for it: Dictionary in SlipLooks.ITEMS:
+			if it["kind"] != kind:
+				continue
+			var id: String = it["id"]
+			var open: bool = SlipLooks.is_unlocked(id, progress)
+			var used: bool = str(LookPalette.look.get(kind, "")) == id
+			var b: Button = _row_button(Strings.LOOK_NAMES[id], Strings.LOOK_IN_USE if used else (Strings.LOOK_USE if open else ""))
+			var swatch: LookSwatch = LookSwatch.make(id, not open)
+			(b.get_meta("value") as Label).get_parent().add_child(swatch)
+			(b.get_meta("value") as Label).get_parent().move_child(swatch, 0)
+			var need: String = Engage.look_need(id)
+			if not open:
+				(b.get_meta("value") as Label).text = need
+				(b.get_meta("value") as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				(b.get_meta("value") as Label).custom_minimum_size.x = Tokens.dp(150)
+				b.accessibility_name = Strings.LOOK_LOCKED % [Strings.LOOK_NAMES[id], need]
+			else:
+				b.accessibility_name = "%s, %s" % [Strings.LOOK_NAMES[id], Strings.LOOK_IN_USE if used else Strings.LOOK_USE]
+			b.pressed.connect(func() -> void:
+				if not open:
+					Sfx.play("soft")
+					return
+				Sfx.play("tap")
+				Engage.equip(id)
+				show_looks())
+			sheet.content.add_child(b)
+			if first == null:
+				first = b
+	var ok: Button = Ui.button(Strings.BACK, _close_sheet)
+	sheet.content.add_child(ok)
+	first.grab_focus.call_deferred(true)
+
+
+func show_trophies() -> void:
+	var sheet: Sheet = _open_sheet()
+	sheet.content.add_child(Ui.label(Strings.TROPHIES_TITLE, "headline", "text"))
+	sheet.content.add_child(Ui.label(Strings.STATS_TITLE, "title", "text", HORIZONTAL_ALIGNMENT_LEFT))
+	var st: Dictionary = Engage.stats()
+	var d: Dictionary = Engage.daily()
+	var vals: Dictionary = SlipAchievements.values(st, Engage.stars(), d)
+	var fav: int = SlipStats.favourite(st)
+	var nums: Array[String] = [
+		str(int(d["days"])),
+		str(SlipStreak.live(d, SlipDaily.today_key())),
+		str(int(d["best"])),
+		"%d/%d" % [int(vals["cleared"]), level_count()],
+		"%d/%d" % [Save.total_stars(), level_count() * 3],
+		str(int(vals["perfect"])),
+		str(int(st["slid"])),
+		str(int(st["clean"])),
+		str(int(st["spins"])),
+		str(int(st["best_combo"])),
+		Strings.DIR_NAMES[fav] if fav >= 0 else Strings.STAT_NONE,
+	]
+	for i: int in Strings.STAT_ROWS.size():
+		var row: HBoxContainer = Ui.hbox()
+		var name_l: Label = Ui.label(Strings.STAT_ROWS[i], "body", "text_muted", HORIZONTAL_ALIGNMENT_LEFT)
+		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(name_l)
+		row.add_child(Ui.label(nums[i], "body", "text", HORIZONTAL_ALIGNMENT_RIGHT))
+		row.accessibility_name = "%s, %s" % [Strings.STAT_ROWS[i], nums[i]]
+		sheet.content.add_child(row)
+	sheet.content.add_child(Ui.label(Strings.TROPHIES_TITLE, "title", "text", HORIZONTAL_ALIGNMENT_LEFT))
+	for a: Dictionary in SlipAchievements.LIST:
+		var t: Array = Strings.TROPHIES[a["id"]]
+		var done: bool = SlipAchievements.is_done(a, vals)
+		var target: int = int(a["target"])
+		var row2: HBoxContainer = Ui.hbox(Tokens.space(2))
+		var icon: Icon = Icon.make("star", Tokens.c("gold") if done else Tokens.c("outline"), Tokens.dp(24))
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row2.add_child(icon)
+		var col: VBoxContainer = Ui.vbox(0)
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_child(Ui.label(str(t[0]), "body", "text", HORIZONTAL_ALIGNMENT_LEFT))
+		col.add_child(Ui.label(str(t[1]), "caption", "text_muted", HORIZONTAL_ALIGNMENT_LEFT))
+		row2.add_child(col)
+		var prog: String = Strings.TROPHY_DONE if done else Strings.TROPHY_ROW % [mini(int(vals.get(a["stat"], 0)), target), target]
+		row2.add_child(Ui.label(prog, "label", "success" if done else "text_muted", HORIZONTAL_ALIGNMENT_RIGHT))
+		row2.accessibility_name = "%s, %s, %s" % [t[0], t[1], prog]
+		sheet.content.add_child(row2)
+	var ok: Button = Ui.button(Strings.BACK, _close_sheet)
+	sheet.content.add_child(ok)
+	ok.grab_focus.call_deferred(true)
 
 
 # Level map ------------------------------------------------------------------
@@ -485,6 +687,11 @@ func start_daily(resume: bool = false) -> void:
 	_start("D" + SlipDaily.today_key(), resume)
 
 
+## Plays a past or finished daily as practice: no streak, no daily result.
+func start_practice(day: String) -> void:
+	_start("P" + day, false)
+
+
 func _start(key: String, resume: bool) -> void:
 	_set_screen("game")
 	_key = key
@@ -493,6 +700,8 @@ func _start(key: String, resume: bool) -> void:
 	if resume and str(run.get("key", "")) == key:
 		actions = SlipRun.from_dict(run).actions
 	var title: String = Strings.DAILY_TITLE % key.substr(1)
+	if key.begins_with("P"):
+		title = Strings.PRACTICE_TITLE % key.substr(1)
 	if key.begins_with("L"):
 		_level = int(key.substr(1))
 		Save.put("last_level", _level)
@@ -504,8 +713,12 @@ func _start(key: String, resume: bool) -> void:
 	_game.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_game.connect("finished", _on_finished)
 	_game.connect("acted", _on_acted)
+	if _game.has_signal("noted"):
+		_game.connect("noted", Engage.note)
 	box.add_child(_game)
 	_root.add_child(box)
+	if Engage.take_hint_offer(key) and _game.has_method("offer_hint"):
+		_game.call_deferred("offer_hint")
 
 
 func _on_acted(actions: Array[int]) -> void:
@@ -515,7 +728,7 @@ func _on_acted(actions: Array[int]) -> void:
 
 
 func _leave_game() -> void:
-	if _key.begins_with("L"):
+	if _key.begins_with("L") and Save.total_stars() > 0:
 		show_levels(_level)
 	else:
 		show_home()
@@ -524,18 +737,27 @@ func _leave_game() -> void:
 func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 	Save.put("run", {})
 	var daily: bool = _key.begins_with("D")
+	var practice: bool = _key.begins_with("P")
 	var before: PackedInt32Array = Save.star_list(level_count())
+	var first_win: bool = won and not Engage.extras_open()
+	var snap: Dictionary = Engage.snapshot()
 	var world_done: String = ""
 	var share: String = ""
-	if won and not daily:
+	var freeze_used: int = 0
+	if won and practice:
+		pass
+	elif won and not daily:
 		Save.set_stars(_level, stars)
 		var after: PackedInt32Array = Save.star_list(level_count())
 		var w: int = SlipWorlds.of(_level)
 		if SlipProgress.world_cleared(w, after) and not SlipProgress.world_cleared(w, before):
 			world_done = Strings.WORLD_DONE % Strings.WORLDS[w % Strings.WORLDS.size()]
 	elif won:
-		share = _finish_daily(stars)
+		share = _finish_daily(stars, info)
+		freeze_used = int(Engage.daily().get("used", 0))
+	var extra: Dictionary = Engage.finish(_key, won, stars, info, snap)
 	Save.flush()
+	Engage.apply_look()
 	Sfx.play("win" if won else "lose")
 	Sfx.haptic("success" if won else "error")
 	if won:
@@ -556,12 +778,24 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 		row.reveal.call_deferred(stars, 0.32 if not Tokens.reduce_motion else 0.15)
 		sheet.tapped.connect(func() -> void: row.skip())
 		sheet.content.add_child(Ui.label(_stats(info), "body", "text_muted"))
+		if int(extra["best"]) > 0:
+			var best: String = (Strings.NEW_BEST if bool(extra["new_best"]) else Strings.BEST) % int(extra["best"])
+			if bool(extra["clean"]):
+				best = Strings.BEST_CLEAN % best
+			sheet.content.add_child(Ui.label(best, "label", "primary" if bool(extra["new_best"]) else "text_muted"))
 		if world_done != "":
 			sheet.content.add_child(Ui.label(world_done, "title", "primary"))
+		if freeze_used > 0:
+			sheet.content.add_child(Ui.label(Strings.FREEZE_KEPT if freeze_used == 1 else Strings.FREEZE_KEPT_N % freeze_used, "label", "text"))
+		if first_win:
+			for line: String in Strings.FIRST_WIN_NEXT:
+				sheet.content.add_child(Ui.label(line, "label", "primary"))
 	else:
 		sheet.content.add_child(Ui.label(Strings.LOSS_CAUSE, "body", "text_muted"))
+	for line2: String in _news(extra):
+		sheet.content.add_child(Ui.label(line2, "label", "text"))
 	var focus: Button = null
-	var has_next: bool = won and not daily and _level + 1 < level_count() and SlipProgress.is_open(_level + 1, Save.star_list(level_count()))
+	var has_next: bool = won and _key.begins_with("L") and _level + 1 < level_count() and SlipProgress.is_open(_level + 1, Save.star_list(level_count()))
 	if has_next:
 		focus = Ui.button(Strings.NEXT, func() -> void:
 			_close_sheet()
@@ -589,7 +823,7 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 		row2.add_child(again)
 		if focus == null:
 			focus = again
-	var map: Button = Ui.button(Strings.MAP if not daily else Strings.BACK, func() -> void:
+	var map: Button = Ui.button(Strings.MAP if _key.begins_with("L") else Strings.BACK, func() -> void:
 		_close_sheet()
 		_leave_game(), true)
 	map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -600,18 +834,29 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 	(focus if focus != null else map).grab_focus.call_deferred(true)
 
 
-func _finish_daily(stars: int) -> String:
+func _finish_daily(stars: int, info: Dictionary) -> String:
 	var today: String = _key.substr(1)
-	var d: Dictionary = Save.get_value("daily", {})
-	var done: Dictionary = d.get("stars", {})
-	var streak: int = SlipDaily.next_streak(str(d.get("last", "")), int(d.get("streak", 0)), today)
-	done[today] = maxi(int(done.get(today, 0)), stars)
-	d["stars"] = done
-	d["last"] = today
-	d["streak"] = streak
-	d["best"] = maxi(int(d.get("best", 0)), streak)
-	Save.put("daily", d)
-	return Strings.SHARE_TEXT % [today, stars, streak]
+	var d: Dictionary = Engage.finish_daily(today, stars)
+	var grid: String = ""
+	for i: int in 3:
+		grid += Strings.SHARE_STAR if i < stars else Strings.SHARE_EMPTY
+	var bumps: int = int(info.get("bumps", 0))
+	var b: String = Strings.STAT_NO_BUMPS if bumps == 0 else (Strings.STAT_BUMP if bumps == 1 else Strings.STAT_BUMPS % bumps)
+	return Strings.SHARE_TEXT % [today, grid, b, int(d["streak"])]
+
+
+## Lines for goals done, looks unlocked and trophies earned since the board began.
+func _news(extra: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	for id: Variant in extra.get("goals", []):
+		out.append(Strings.GOAL_DONE % Strings.GOALS.get(str(id), str(id)))
+	if bool(extra.get("goals_all", false)):
+		out.append(Strings.GOALS_ALL)
+	for id2: Variant in extra.get("looks", []):
+		out.append(Strings.NEW_LOOK % Strings.LOOK_NAMES.get(str(id2), str(id2)))
+	for id3: Variant in extra.get("trophies", []):
+		out.append(Strings.NEW_TROPHY % (Strings.TROPHIES[str(id3)] as Array)[0])
+	return out
 
 
 func _stats(info: Dictionary) -> String:

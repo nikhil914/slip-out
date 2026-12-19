@@ -6,11 +6,11 @@ extends RefCounted
 ## id: [frame light, frame dark, tint, tint share, grain]
 const WOODS: Dictionary = {
 	"maple": [Color("#d9b27c"), Color("#8f6b44"), Color("#f3dcb0"), 0.08, 0.10],
-	"walnut": [Color("#7a553a"), Color("#5a3e2b"), Color("#8a6243"), 0.10, 0.16],
+	"walnut": [Color("#7a553a"), Color("#5a3e2b"), Color("#8a6243"), 0.06, 0.16],
 	"cherry": [Color("#b0603f"), Color("#7e3f2a"), Color("#c47a5a"), 0.08, 0.13],
 	"painted": [Color("#ebe5da"), Color("#3c4256"), Color("#ffffff"), 0.0, 0.0],
 }
-const FELT_CHARCOAL_LIGHT: Color = Color("#4a505c")
+const FELT_CHARCOAL_LIGHT: Color = Color("#3a3f48")
 const FELT_CHARCOAL_DARK: Color = Color("#24272e")
 const BRASS: Color = Color("#d8a93e")
 const LIFT: float = 0.08
@@ -40,7 +40,7 @@ static func body(dir: int, spin: bool, wood_id: String = "") -> Color:
 
 ## Darker edge of a piece, used for marks and the painted rim shading.
 static func edge(dir: int, spin: bool, wood_id: String = "") -> Color:
-	return body(dir, spin, wood_id).darkened(0.35)
+	return body(dir, spin, wood_id).darkened(0.45)
 
 
 static func felt(world: int, felt_id: String = "") -> Color:
