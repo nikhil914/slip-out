@@ -21,7 +21,9 @@ const MAX_PARTICLES: int = 64
 const OUTLINE_KINDS: int = 4
 
 var quality: int = Quality.Level.HIGH
-var shake: Vector2 = Vector2.ZERO
+## Camera shake from the effects clock: x, y in board units, z roll in radians.
+var shake: Vector3 = Vector3.ZERO
+var _cam_basis: Basis = Basis.IDENTITY
 
 var _container: SubViewportContainer
 var _vp: SubViewport
@@ -309,6 +311,7 @@ func layout() -> void:
 	_k = vw / _size
 	_cam.size = _size
 	var basis: Basis = Basis(Vector3.RIGHT, -PITCH)
+	_cam_basis = basis
 	_cam.transform = Transform3D(basis, Vector3(_cx, 0, 0) + basis.y * _cy + basis.z * 40.0)
 	_overlay.queue_redraw()
 
@@ -441,6 +444,7 @@ func tick(delta: float) -> void:
 			_ripple_t = -1.0
 	_cam.h_offset = shake.x
 	_cam.v_offset = shake.y
+	_cam.basis = _cam_basis * Basis(Vector3.BACK, shake.z)
 	var dim: float = BarMotion.dim(view._lost_t, Tokens.reduce_motion)
 	_sun.light_energy = _sun_energy * (1.0 - dim * 1.1)
 	_env.ambient_light_energy = _ambient * (1.0 - dim * 0.9)

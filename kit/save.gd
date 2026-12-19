@@ -17,6 +17,7 @@ const SETTINGS: Dictionary = {
 	"aid": false,
 	"left_handed": false,
 	"graphics": 0,
+	"shake": 2,
 }
 
 var data: Dictionary = {}

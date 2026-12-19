@@ -48,6 +48,8 @@ var _glow_box: StyleBoxFlat
 var _glowing: bool = false
 var _end_t: float = -1.0
 var _tip_t: float = -1.0
+var _clock: EffectsClock = EffectsClock.new()
+var _heart_bits: ParticlePool = ParticlePool.new(16, 0.6, 5)
 var _guide: bool = false
 
 var _canvas: Control
@@ -82,6 +84,7 @@ func setup(level: SlipLevel, attempts: int, world_index: int, index: int, saved:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_clock = EffectsClock.new(Tokens.reduce_motion, int(Save.get_value("shake", 2)))
 	var box: VBoxContainer = Ui.vbox(Tokens.space(2))
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(box)
@@ -242,17 +245,20 @@ func _layout() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	_pop_t += delta
+	## Board effects run on the effects clock so a hit stop can pause them.
+	var fx: float = _clock.advance(delta)
+	_pop_t += fx
 	var reduce: bool = Tokens.reduce_motion
 	for i: int in range(_leaving.size() - 1, -1, -1):
-		_leaving[i]["t"] = float(_leaving[i]["t"]) + delta
+		_leaving[i]["t"] = float(_leaving[i]["t"]) + fx
 		if float(_leaving[i]["t"]) >= BarMotion.slide_time(reduce):
 			_leaving.remove_at(i)
-	_age(_bumped, delta, BarMotion.BUMP)
-	_age(_shaken, delta, maxf(BarMotion.SHAKE, SQUINT))
-	_age(_spun, delta, BarMotion.SPIN)
+	_age(_bumped, fx, BarMotion.BUMP)
+	_age(_shaken, fx, maxf(BarMotion.SHAKE, SQUINT))
+	_age(_spun, fx, BarMotion.SPIN)
+	_heart_bits.step(delta)
 	if _flash_t >= 0.0:
-		_flash_t += delta
+		_flash_t += fx
 		if _flash_t > FLASH:
 			_flash_t = -1.0
 	for i: int in _heart_t.size():
@@ -265,7 +271,7 @@ func _process(delta: float) -> void:
 		if _row_t > BarMotion.PULSE_DELAY + BarMotion.PULSE:
 			_row_t = -1.0
 	if _lost_t >= 0.0:
-		_lost_t += delta
+		_lost_t += fx
 	_hearts.queue_redraw()
 	if heal_glows() or _glowing:
 		_glowing = heal_glows()
@@ -282,9 +288,12 @@ func _process(delta: float) -> void:
 		_tip_t += delta
 		if _tip_t > TIP_TIME and not _guide:
 			_hide_tip()
-	stage.tick(delta)
+	if stage is SlipStage3D:
+		var sh: Vector3 = _clock.shake()
+		(stage as SlipStage3D).shake = sh
+	stage.tick(fx)
 	if _end_t >= 0.0:
-		_end_t -= delta
+		_end_t -= fx
 		if _end_t < 0.0:
 			_finish()
 
@@ -419,6 +428,8 @@ func _tap(index: int) -> void:
 			_heart_t[clampi(hearts_before - 1, 0, _heart_t.size() - 1)] = 0.0
 			_heart_gain = false
 			stage.on_bump(bar, blocker_bar)
+			_clock.add_trauma(0.45)
+			_break_heart(hearts_before - 1)
 			Sfx.play("bump")
 			Sfx.haptic("thud")
 			_say(Strings.LIVE_BUMP % [block_at.y + 1, block_at.x + 1, board.hearts])
@@ -437,6 +448,7 @@ func _tap(index: int) -> void:
 			_say(Strings.LIVE_SPIN % Strings.DIR_NAMES[bar.dir])
 			_show_tip("spin", Strings.TIP_SPIN)
 	if board.state == SlipBoard.State.WON:
+		_clock.hit_stop(0.07)
 		stage.on_win()
 		_say(Strings.LIVE_WIN % board.stars())
 		_end_t = BarMotion.slide_time(Tokens.reduce_motion) + 0.5
@@ -482,6 +494,14 @@ func _on_heal() -> void:
 	Sfx.haptic("success")
 	_say(Strings.LIVE_HEAL % board.hearts)
 	_refresh()
+
+
+func _break_heart(i: int) -> void:
+	if Tokens.reduce_motion or i < 0:
+		return
+	var c: Vector2 = Vector2(Tokens.dp(17) + i * Tokens.dp(34), _hearts.size.y * 0.5)
+	_heart_bits.gravity = Vector2(0, Tokens.dp(260))
+	_heart_bits.burst(c, 6, Tokens.c("danger"), Tokens.dp(70), Tokens.dp(2.5), 0.5, Vector2.UP, PI * 0.8)
 
 
 ## Jumps past the end of a won level so the results sheet comes up now.
@@ -611,6 +631,11 @@ func _draw_hearts() -> void:
 		Icon.heart(_hearts, c, r * s * pulse, col)
 		if i >= full and t >= 0.0 and not _heart_gain:
 			_hearts.draw_line(c + Vector2(-r * 0.1, -r * 0.6), c + Vector2(r * 0.15, r * 0.1), Tokens.c("surface"), Tokens.dp(2))
+	for k: int in _heart_bits.capacity:
+		if _heart_bits.is_alive(k):
+			var pc: Color = _heart_bits.color[k]
+			pc.a *= _heart_bits.fade(k)
+			_hearts.draw_rect(Rect2(_heart_bits.pos[k] - Vector2.ONE * _heart_bits.radius[k], Vector2.ONE * _heart_bits.radius[k] * 2.0), pc)
 
 
 func _draw_heal_glow() -> void:

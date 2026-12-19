@@ -302,6 +302,7 @@ func show_settings() -> void:
 	list.add_child(_choice(Strings.S_TEXT, "text_size", Strings.S_TEXTS))
 	list.add_child(_motion_toggle())
 	list.add_child(_choice(Strings.S_GRAPHICS, "graphics", Strings.S_GRAPHICS_LEVELS))
+	list.add_child(_choice(Strings.S_SHAKE, "shake", Strings.S_SHAKES))
 	list.add_child(_toggle(Strings.S_AID, "aid", false))
 	list.add_child(_toggle(Strings.S_LEFT, "left_handed", false))
 	var tips: Button = _row_button(Strings.S_TIPS, "")
@@ -536,7 +537,9 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 		share = _finish_daily(stars)
 	Save.flush()
 	Sfx.play("win" if won else "lose")
-	Sfx.haptic("success" if won else "thud")
+	Sfx.haptic("success" if won else "error")
+	if won:
+		Sfx.duck(1.2)
 	var sheet: Sheet = _open_sheet()
 	sheet.dismissable = false
 	sheet.set_meta("results", true)
