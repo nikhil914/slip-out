@@ -9,13 +9,13 @@ Everything needed to pick up Slip Out as its own project, without reading the re
 | Game | Slip Out |
 | Type | Standalone Android app, portrait |
 | Package | `com.redbrickdev.slipout` |
-| Version | 1.2.0 (version code 4) |
+| Version | 1.2.1 (version code 10201) |
 | Engine | Godot 4.6.3 stable, GDScript, Compatibility renderer |
 | Tests | GUT 9.6.1, kept in `addons/gut` |
 | Code | [nikhil914/slip-out](https://github.com/nikhil914/slip-out), split out of [`apps/slip_out/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/slip_out) in [nikhil914/rolling-towers](https://github.com/nikhil914/rolling-towers) with its history |
 | Latest release | [apps-v1.0.0](https://github.com/nikhil914/rolling-towers/releases/tag/apps-v1.0.0), APK: [slip-out-1.0.0.apk](https://github.com/nikhil914/rolling-towers/releases/download/apps-v1.0.0/slip-out-1.0.0.apk) |
 | All releases | New releases: https://github.com/nikhil914/slip-out/releases. Version 1.0.0 stays on https://github.com/nikhil914/rolling-towers/releases |
-| Status | Released 2026-12-12 as a signed sideload APK. Not on Play yet. |
+| Status | Released 2026-12-12 as a signed sideload APK. Not on Play yet: store text, graphics, form answers and the checklist are in [docs/store/](store/README.md). |
 
 ## What the game is
 
@@ -43,7 +43,7 @@ All paths are relative to the repository root.
 | Path | What |
 |---|---|
 | `project.godot` | Project settings: 1080x1920 portrait, `canvas_items` stretch, `expand` aspect, autoloads `Save` and `Sfx` |
-| `export_presets.cfg` | One Android preset. Package `com.redbrickdev.slipout`, arm64-v8a and armeabi-v7a, no Gradle build, app data backup off. Exports exclude `tests/*`, `tools/*`, `addons/*` |
+| `export_presets.cfg` | Two presets: `Android` (sideload APK, no Gradle build) and `Android Play` (Gradle, AAB, target SDK 36, signed). Package `com.redbrickdev.slipout`, arm64-v8a and armeabi-v7a, app data backup off. Exports exclude `tests/*`, `tools/*`, `addons/*` |
 | `main.tscn`, `main.gd` | Entry scene. `main.gd` extends `Shell` (`kit/shell.gd`) and plugs in the title, levels and game view |
 | `rules/` | Game rules, no Node dependencies: `slip_bar.gd` (SlipBar), `slip_board.gd` (SlipBoard), `slip_generator.gd` (SlipGenerator), `slip_level.gd` (SlipLevel), `slip_level_set.gd` (SlipLevelSet) |
 | `view/` | Thin views that draw rules state and forward input: `slip_view.gd` (play screen), `slip_stage.gd` with `slip_stage_2d.gd` (Simple board) and `slip_stage_3d.gd` (3D board), `mesh_kit.gd`, `mm_batch.gd`, `look_palette.gd`, `look_swatch.gd`, `hero_3d.gd` (home logo) |
@@ -76,9 +76,9 @@ tools/shot.sh out.png 1      # screenshot of level 1 under xvfb; taps are window
 
 Release (signed APK on GitHub):
 
-1. Bump `config/version` in `project.godot` and `version/code` in `export_presets.cfg`.
+1. Bump `config/version` in `project.godot` and `version/code` in both presets of `export_presets.cfg`. The code follows the name: 1.2.1 is 10201.
 2. Add notes at `docs/release-notes/vX.Y.Z.md`.
-3. Publish a GitHub release with tag `vX.Y.Z`, or run the **Release** workflow by hand with that tag ([Actions](https://github.com/nikhil914/slip-out/actions/workflows/release.yml)). `build: release` signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`; `build: debug` makes `com.redbrickdev.slipout.debug` that installs next to the release app.
+3. Publish a GitHub release with tag `vX.Y.Z`, or run the **Release** workflow by hand with that tag ([Actions](https://github.com/nikhil914/slip-out/actions/workflows/release.yml)). `build: release` signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`; it also adds the Play bundle (`.aab`). `build: debug` makes `com.redbrickdev.slipout.debug` that installs next to the release app. `build: check` tests the bundle build with a throwaway key and publishes nothing.
 4. Without the four secrets in this repository, a `release` build falls back to a debug APK.
 
 Keep the package name and the signing key. Android only installs an update over an app signed with the same key, and Play never allows a package name change.
@@ -105,6 +105,7 @@ Plan and audit: [docs/3d-engagement.md](3d-engagement.md). Screenshots before an
 - **Daily play** (`kit/engage.gd` over pure classes in `rules/`): `slip_streak.gd` (two freezes, refill every 7 days played), `slip_goals.gd` (three goals a day, one swap), `slip_looks.gd` (8 looks, unlocked by stars, a world, goal days or daily days), `slip_stats.gd`, `slip_achievements.gd` (15 trophies), `slip_best.gd` (fewest taps per level).
 - **New settings**: Graphics (`graphics`: 0 Auto, 1 High, 2 Balanced, 3 Saver, 4 Simple board), Screen shake (`shake`: 0 Off, 1 Low, 2 Full). Debug builds: tap the version line in Settings five times for an fps, draw call and primitive overlay.
 - **New save keys** (all have defaults, 1.1 saves load unchanged): `graphics`, `graphics_auto`, `simple_offer`, `shake`, `goals`, `goal_sets`, `stats`, `best`, `fails`, `relief`, `look`, `last_open`; `daily` gains `freezes`, `days`, `refill`, `used`.
+- **Store art**: `tools/store_art.tscn` draws the launcher icon, store icon and feature graphic; `tools/store_shots.tscn` takes the store screenshots.
 - **Tools**: `tools/perf.sh` prints draw calls and primitives for three states; `tools/screens_3d.tscn` takes the before and after screenshots.
 
 ## Open ideas
@@ -112,10 +113,9 @@ Plan and audit: [docs/3d-engagement.md](3d-engagement.md). Screenshots before an
 - Endless mode from the generator with rising size.
 - New tile types (one-way gates, linked bars).
 - Art pass for bars and the bump effect.
-- Play Store listing, screenshots, privacy policy page and data safety form (none exist yet for this app).
 
 ## Starter brief for a new project
 
 Paste this as the first message or the project instructions of a new project for this game:
 
-> You are working on **Slip Out**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.slipout`, current version 1.2.0. The code is at https://github.com/nikhil914/slip-out. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.
+> You are working on **Slip Out**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.slipout`, current version 1.2.1. The code is at https://github.com/nikhil914/slip-out. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.

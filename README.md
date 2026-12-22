@@ -4,7 +4,7 @@ Arrow path-clearing puzzle. A tight grid of arrow bars. Tap a bar and it slides 
 
 Offline, no ads, no data collection. Android only, portrait. Package `com.redbrickdev.slipout`.
 
-Current version: 1.2.0 (3D wooden board, daily goals, streak freezes, board looks and trophies).
+Current version: 1.2.1 (3D wooden board, daily goals, streak freezes, board looks and trophies).
 
 ## Download
 
@@ -17,6 +17,7 @@ Godot 4.6.3 stable, GDScript with static typing, Compatibility renderer, GUT 9.6
 ```sh
 tools/test.sh               # GUT suite plus a 600-frame headless boot; fails on any error or warning
 tools/build_apk.sh          # unsigned release APK in build/
+tools/build_release.sh      # signed Google Play bundle in build/, needs the upload key (see docs/store/README.md)
 tools/shot.sh out.png 1     # screenshot of level 1 under xvfb
 tools/perf.sh               # draw calls and primitives of the 3D board in three states
 godot --headless --path . -s res://tools/make_levels.gd   # regenerate the balance data in data/
@@ -35,11 +36,13 @@ godot --headless --path . -s res://tools/make_levels.gd   # regenerate the balan
 
 ## Release
 
-1. Bump `config/version` in `project.godot` and `version/code` in `export_presets.cfg`.
+For Google Play, follow [docs/store/README.md](docs/store/README.md). Privacy policy: https://nikhil914.github.io/slip-out/privacy/
+
+1. Bump `config/version` in `project.godot` and `version/code` in both presets of `export_presets.cfg` (1.2.1 is 10201; a unit test checks it).
 2. Add `docs/release-notes/vX.Y.Z.md`.
 3. Publish a GitHub release tagged `vX.Y.Z`, or run the **Release** workflow by hand with that tag.
 
-The workflow signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. Use the same key as the 1.0.0 release so installed copies update. Without the secrets it builds a debug APK instead.
+The workflow signs with the repository secrets `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` and `RELEASE_KEY_PASSWORD`. Use the same key as the 1.0.0 release so installed copies update. A release build also adds the Play bundle (`.aab`). Without the secrets it builds a debug APK instead. `build: check` only tests the bundle build and publishes nothing.
 
 The full handoff report, with the rules as built and the project rules, is in [docs/handoff.md](docs/handoff.md).
 

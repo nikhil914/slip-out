@@ -9,9 +9,9 @@ on:
         description: Release tag to build for, for example v1.1.0 (created if missing)
         required: true
       build:
-        description: debug installs next to the store app and can be debugged; release is signed with the release key
+        description: debug installs next to the store app and can be debugged; release is signed with the release key and adds the Play bundle; check only tests the Play bundle build and publishes nothing
         type: choice
-        options: [debug, release]
+        options: [debug, release, check]
         default: debug
 
 concurrency:
@@ -30,7 +30,7 @@ jobs:
   apk:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -92,6 +92,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Export unsigned APK
+        if: env.BUILD != 'check'
         run: |
           if [ "$BUILD" = debug ]; then
             # Own package id and label so it installs next to the store build.
@@ -103,6 +104,7 @@ jobs:
           GODOT=~/godot/godot tools/build_apk.sh "$BUILD"
 
       - name: Sign APK
+        if: env.BUILD != 'check'
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
@@ -129,7 +131,44 @@ jobs:
           rm out/aligned.apk
           if [ "$BUILD" = release ]; then rm -f "$ks"; fi
 
+      # The Play bundle is signed with the same key, which becomes the upload key.
+      # A check build uses a throwaway key and deletes the bundle afterwards.
+      - name: Build Play bundle
+        if: env.BUILD != 'debug'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          version=$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)
+          if [ "$BUILD" = release ] && [ "$TAG" != "v$version" ]; then
+            echo "Tag $TAG does not match config/version $version in project.godot"
+            exit 1
+          fi
+          # Godot's Gradle build needs JDK 17. The editor settings saved by the APK
+          # export point at the runner's default JDK, which can be newer.
+          export JAVA_HOME=$JAVA_HOME_17_X64
+          settings=~/.config/godot/editor_settings-4.6.tres
+          if [ -f "$settings" ]; then
+            sed -i "s#^export/android/java_sdk_path = .*#export/android/java_sdk_path = \"$JAVA_HOME\"#" "$settings"
+          fi
+          mkdir -p ~/Android
+          ln -sfn "$ANDROID_HOME" ~/Android/Sdk
+          export GODOT=~/godot/godot SKIP_TESTS=1
+          if [ "$BUILD" = check ]; then
+            PLAY_BUILD=check tools/build_release.sh
+            exit 0
+          fi
+          ks="$RUNNER_TEMP/upload.keystore"
+          trap 'rm -f "$ks"' EXIT
+          echo "$KEYSTORE_BASE64" | base64 -d > "$ks"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$ks"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$KEY_ALIAS"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KEYSTORE_PASSWORD"
+          tools/build_release.sh "out/slip-out-$version.aab"
+
       - name: Publish
+        if: env.BUILD != 'check'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -151,4 +190,4 @@ jobs:
             fi
             gh release create "$TAG" --target "$GITHUB_SHA" --title "$title" "$@"
           fi
-          gh release upload "$TAG" out/*.apk --clobber
+          gh release upload "$TAG" out/* --clobber
