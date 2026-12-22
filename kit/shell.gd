@@ -594,6 +594,11 @@ func show_settings() -> void:
 		Sfx.play("tap")
 		show_credits())
 	list.add_child(credits)
+	var privacy: Button = _row_button(Strings.PRIVACY, "")
+	privacy.pressed.connect(func() -> void:
+		Sfx.play("tap")
+		OS.shell_open(Strings.PRIVACY_URL))
+	list.add_child(privacy)
 	var version: String = str(ProjectSettings.get_setting("application/config/version", ""))
 	var ver: Label = Ui.label(Strings.VERSION % version, "caption", "text_muted")
 	if OS.is_debug_build():
