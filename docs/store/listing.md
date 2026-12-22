@@ -59,7 +59,7 @@ First release on Google Play.
 
 - App or game: Game
 - Category: Puzzle
-- Tags (up to 5): pick from the list in the console. Puzzle, Block, Logic, Brain games and Casual fit, if they are offered.
+- Tags (up to 5): Puzzle, Block puzzle, Logic puzzle, Sliding puzzle, Brain teaser. The names come from a [published list of Play tags](https://www.apptweak.com/en/aso-blog/complete-list-of-available-google-play-store-tags) from September 2024, because the full list shows only in the console. Skip any you can't find there.
 
 ## Contact details
 

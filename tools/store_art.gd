@@ -8,6 +8,8 @@ const PITCH: float = 62.0
 const SCALE: int = 4
 const RIGHT: int = 1
 const FELT_WORLD: int = 0
+## Board units across the icon layers. The block comes out about 49 dp wide; the guide asks for 48 to 66.
+const ICON_SPAN: float = 1.9
 
 var _wood: Shader
 var _plain: StandardMaterial3D
@@ -29,13 +31,14 @@ func _ready() -> void:
 # Icon -----------------------------------------------------------------------
 
 func _icon() -> void:
-	var back: Image = await _render(Vector2i(432, 432), 2.25, false, func(root: Node3D) -> void: _felt_grid(root))
+	var back: Image = await _render(Vector2i(432, 432), ICON_SPAN, false, func(root: Node3D) -> void: _felt_grid(root))
 	back.save_png("res://icon/background.png")
 	# The launcher may crop everything outside the middle 264 px, so the block stays inside it.
-	var front: Image = await _render(Vector2i(432, 432), 2.25, true, func(root: Node3D) -> void: _icon_block(root))
+	var front: Image = await _render(Vector2i(432, 432), ICON_SPAN, true, func(root: Node3D) -> void: _icon_block(root))
 	front.save_png("res://icon/foreground.png")
+	_monochrome().save_png("res://icon/monochrome.png")
 	# Launchers show about the middle 288 px of the layers; the flat icons use the same crop.
-	var full: Image = await _render(Vector2i(512, 512), 1.5, false, func(root: Node3D) -> void:
+	var full: Image = await _render(Vector2i(512, 512), ICON_SPAN * 288.0 / 432.0, false, func(root: Node3D) -> void:
 		_felt_grid(root)
 		_icon_block(root))
 	full.save_png(GRAPHICS + "icon-512.png")
@@ -55,6 +58,37 @@ func _icon_block(root: Node3D) -> void:
 	var quad: MeshInstance3D = _mesh(root, MeshKit.flat_quad(), shadow, Transform3D(Basis.from_scale(Vector3(1.3, 1.0, 1.3)), Vector3(at.x + 0.03, 0.02, at.y + 0.1)))
 	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_piece(root, at, RIGHT, 1)
+
+
+## One-colour layer for themed icons: the block with its eyes and arrow cut out.
+## Only the alpha counts, the launcher picks the colour.
+func _monochrome() -> Image:
+	var img: Image = Image.create_empty(432, 432, false, Image.FORMAT_RGBA8)
+	var px: float = 432.0 / ICON_SPAN
+	var half: float = (1.0 - SlipStage3D.GAP) * 0.5
+	var nose: PackedVector2Array = PackedVector2Array([Vector2(0.37, 0.0), Vector2(0.18, 0.13), Vector2(0.18, -0.13)])
+	for y: int in 432:
+		for x: int in 432:
+			var hits: int = 0
+			for k: int in 16:
+				var at: Vector2 = Vector2(x + (k % 4 + 0.5) / 4.0, y + (floorf(k / 4.0) + 0.5) / 4.0)
+				var p: Vector2 = (at - Vector2(216, 216)) / px
+				if _in_block(p, half) and not _in_eye(p) and not Geometry2D.is_point_in_polygon(p, nose):
+					hits += 1
+			img.set_pixel(x, y, Color(1, 1, 1, hits / 16.0))
+	return img
+
+
+func _in_block(p: Vector2, half: float) -> bool:
+	var radius: float = 0.12
+	var inner: Vector2 = Vector2.ONE * (half - radius)
+	return p.distance_to(p.clamp(-inner, inner)) <= radius
+
+
+## The white of an eye. The pupil stays filled.
+func _in_eye(p: Vector2) -> bool:
+	var e: Vector2 = Vector2(p.x + 0.08, absf(p.y) - 0.16)
+	return (e / Vector2(0.125, 0.1)).length() <= 1.0 and (e - Vector2(0.04, 0.0)).length() > 0.06
 
 
 func _felt_grid(root: Node3D) -> void:

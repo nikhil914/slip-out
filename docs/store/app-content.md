@@ -39,13 +39,13 @@ The questionnaire works out the rating. The lowest one, such as PEGI 3 or ESRB E
 
 Suggested age groups: **13-15, 16-17 and 18 and over**.
 
-This one is your call. The blocks have cartoon eyes and bright colours, so the art could look aimed at children, and Google can ask about it or reject the age choice. In favour of 13 and over: the game is a logic puzzle, and neither the store text nor the game speaks to children. If the form asks whether the listing could unintentionally appeal to children, "Yes" is the cautious answer.
+This one is your call. The blocks have cartoon eyes and bright colours, and one is the app icon, so the art could look aimed at children. Google can reject a 13+ app when its listing does, and names "youthful animation" as an example ([source](https://support.google.com/googleplay/android-developer/answer/9867159)). If that happens, first swap the icon and feature graphic for ones without eyes. In favour of 13 and over: the game is a logic puzzle, and neither the store text nor the game speaks to children. If the form asks whether the listing could unintentionally appeal to children, "Yes" is the cautious answer.
 
 Adding any group under 13 brings in the Families policy. The game has no ads, tracking or data collection, but the extra review isn't worth taking on for a first release.
 
 ## Data safety
 
-- Does your app collect or share any of the required user data types? **No**
+- Does your app collect or share any of the required user data types? **No**. Data that stays on the device does not count as collected ([source](https://support.google.com/googleplay/android-developer/answer/10787469)).
 
 Basis:
 

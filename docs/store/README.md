@@ -16,8 +16,10 @@ The one checklist for putting Slip Out on Google Play. Everything to paste or up
 
 - [ ] Add the signing secrets to this repository if they are not there yet (Settings > Secrets and variables > Actions): `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. The bundle build signs the key with the keystore password, so both passwords must be the same.
 - [ ] Back up the keystore file and its password somewhere outside GitHub. Secrets can't be read back.
-- [ ] Make sure Actions can run. On 19 December 2026 the Release job did not start because of a billing problem on the account. Fix it under Billing & plans, or build on your own PC (below).
+- [ ] Make this repository public (Settings > Danger Zone > Change visibility). While it is private, Actions needs a working payment method, and on 22 December 2026 the Release job did not start because of a billing problem. Building on your own PC (below) also works.
+- [ ] Merge the 1.2.1 pull request. Merging does not publish anything: the workflow runs only for a published release or by hand.
 - [ ] Actions > **Release** > **Run workflow** on `main`, tag `v1.2.1`, build `release`. It adds the APK and the `.aab` to the GitHub release.
+- [ ] Check the bundle before uploading: `bundletool dump manifest --bundle slip-out-1.2.1.aab` should show the package, version code 10201, target SDK 36 and `VIBRATE` as the only permission. The Play Console upload page shows the same facts.
 
 ## 2. Set up the app in Play Console
 
@@ -67,7 +69,7 @@ GODOT=/path/to/godot tools/build_release.sh      # tests, then build/slip-out.aa
 
 ## Check by hand on a phone
 
-- [ ] The new icon looks right on the home screen, in round and square shapes.
+- [ ] The new icon looks right on the home screen, in round and square shapes, and with themed icons turned on.
 - [ ] Settings > Privacy policy opens the page in the browser, and Back returns to the game.
 - [ ] Nothing important sits under the camera cutout or the gesture bar.
 - [ ] Back works on every screen, and a level in progress is still there after closing the app.
@@ -79,8 +81,12 @@ GODOT=/path/to/godot tools/build_release.sh      # tests, then build/slip-out.aa
 | Rule | Slip Out | Source |
 | --- | --- | --- |
 | New apps target Android 16 (API 36) since 31 August 2026 | targets 36 | [Target API level](https://support.google.com/googleplay/android-developer/answer/11926878) |
-| Native code supports 16 KB memory pages | the 64-bit libraries in the Godot 4.6.3 template are aligned to 16 KB | [Page sizes](https://developer.android.com/guide/practices/page-sizes) |
+| Native code supports 16 KB memory pages on 64-bit devices | both arm64-v8a libraries in the Godot 4.6.3 template are aligned to 16 KB | [Page sizes](https://developer.android.com/guide/practices/page-sizes) |
 | Privacy policy in Play Console and inside the app | Settings > Privacy policy, from 1.2.1 | [User data policy](https://support.google.com/googleplay/android-developer/answer/10144311) |
+| Data safety form, even when nothing is collected | answers ready | [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) |
+| New apps are uploaded as an Android App Bundle | `slip-out-1.2.1.aab` from step 1 | [App bundles](https://developer.android.com/guide/app-bundle) |
+| Package name registered to a verified developer | automatic when the app is created in Play Console | [Developer verification](https://developer.android.com/developer-verification/guides/google-play-console) |
+| Adaptive icon, logo 48 to 66 dp, with a monochrome layer | block is about 49 dp, all three layers set | [Adaptive icons](https://developer.android.com/develop/ui/views/launch/icon_design_adaptive) |
 | Icon 512 x 512, 32-bit PNG | done | [Preview assets](https://support.google.com/googleplay/android-developer/answer/9866151) |
 | Feature graphic 1024 x 500 and 2 to 8 screenshots, no alpha | done | [Preview assets](https://support.google.com/googleplay/android-developer/answer/9866151) |
 | 12 testers for 14 days on newer personal accounts | step 3 | [Testing requirements](https://support.google.com/googleplay/android-developer/answer/14151465) |

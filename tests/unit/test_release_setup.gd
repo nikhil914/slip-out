@@ -39,3 +39,12 @@ func test_settings_links_to_the_privacy_policy() -> void:
 		found = found or (b as Button).accessibility_name == Strings.PRIVACY
 	assert_true(found)
 	assert_true(Strings.PRIVACY_URL.begins_with("https://"))
+
+
+func test_presets_have_every_icon_layer() -> void:
+	var cfg: ConfigFile = _presets()
+	for i: int in 2:
+		var section: String = "preset.%d.options" % i
+		for layer: String in ["main_192x192", "adaptive_foreground_432x432", "adaptive_background_432x432", "adaptive_monochrome_432x432"]:
+			var path: String = str(cfg.get_value(section, "launcher_icons/" + layer))
+			assert_true(ResourceLoader.exists(path), "%s %s" % [section, layer])
