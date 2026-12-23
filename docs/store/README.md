@@ -46,7 +46,7 @@ Needed only for a personal developer account created after 13 November 2023. Wit
 
 ## Sideloaded copies
 
-With Play App Signing, Google signs the installed app with its own key unless you hand over yours. A phone that has the APK from GitHub then can't update to the Play version. It has to uninstall first, which erases progress. To avoid that, choose to use your own key when you set up Play App Signing, before the first release.
+With Play App Signing, Google signs the installed app with its own key unless you hand over yours. A phone that has the APK from GitHub then can't update to the Play version. It has to uninstall first, which erases progress. To avoid that, choose to use your own key when you set up Play App Signing, before the first release. That helps copies of 1.2.1 and later. Version 1.0.0 had a different key and has to be uninstalled either way.
 
 ## Every later upload
 

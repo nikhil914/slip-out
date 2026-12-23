@@ -9,8 +9,8 @@
 # passwords look like. The key and certificate stay the same.
 set -euo pipefail
 
-# Certificate of the 1.0.0 APK. Only a build with this key updates that install.
-FIRST_RELEASE_SHA256=2268d52b81ea621ded481047a625bcbf75ea0830a89813185d3d51520a7ad471
+# Certificate of the release key since 1.2.1. Version 1.0.0 had a different key.
+RELEASE_SHA256=d75241142b71fae1d46093fde058599d203763ddcde959b0a19b73dab9429a5f
 
 copy=${1:-}
 
@@ -82,10 +82,10 @@ echo "All four signing secrets work."
 
 sha=$(keytool -exportcert -keystore "$tmp/copy" -storepass:env COPY_PASSWORD -alias upload 2> /dev/null | sha256sum | cut -d' ' -f1)
 echo "Certificate SHA-256: $sha"
-if [ "$sha" = "$FIRST_RELEASE_SHA256" ]; then
-  echo "Same key as the 1.0.0 release."
+if [ "$sha" = "$RELEASE_SHA256" ]; then
+  echo "Same key as the 1.2.1 release."
 else
-  echo "::warning::This is not the key that signed 1.0.0, so installed 1.0.0 copies can't update to this build."
+  echo "::warning::This is not the key that signed 1.2.1, so installed copies can't update to this build."
 fi
 
 if [ -n "$copy" ]; then
