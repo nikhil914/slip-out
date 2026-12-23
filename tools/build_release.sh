@@ -18,7 +18,8 @@
 #
 # The version name is config/version in project.godot and the version code is
 # derived from it (1.2.1 becomes 10201), so bump only config/version.
-# The GUT suite runs first; SKIP_TESTS=1 skips it.
+# The GUT suite runs first; SKIP_TESTS=1 skips it. With BUNDLETOOL set to a bundletool
+# jar, tools/check_bundle.sh checks the finished bundle.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 GODOT=${GODOT:-godot}
@@ -104,7 +105,11 @@ if ! jarsigner -verify "$out" > /dev/null; then
   echo "$out is not signed" >&2
   exit 1
 fi
-keytool -printcert -jarfile "$out" | sed -n '1,3p'
+if [ -n "${BUNDLETOOL:-}" ]; then
+  tools/check_bundle.sh "$out"
+else
+  keytool -printcert -jarfile "$out" | sed -n '1,3p'
+fi
 if [ "$mode" = check ]; then
   echo "Export check passed, bundle and throwaway key deleted."
 else

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Checks the release signing secrets one by one and says which one is wrong.
+# Prints no secret values. Usage: tools/check_upload_key.sh
+#
+# Reads KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD from the environment.
+set -euo pipefail
+
+# Certificate of the 1.0.0 APK. Only a build with this key updates that install.
+FIRST_RELEASE_SHA256=2268d52b81ea621ded481047a625bcbf75ea0830a89813185d3d51520a7ad471
+
+fail() {
+  echo "::error::$1"
+  exit 1
+}
+
+missing=()
+for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+  if [ -z "${!name:-}" ]; then missing+=("RELEASE_$name"); fi
+done
+if [ ${#missing[@]} -gt 0 ]; then fail "Missing secrets: ${missing[*]}"; fi
+export KEYSTORE_PASSWORD KEY_PASSWORD
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+ks="$tmp/key"
+base64 -d <<< "$KEYSTORE_BASE64" > "$ks" 2> /dev/null \
+  || fail "RELEASE_KEYSTORE_BASE64 is not valid base64 text"
+case "$(head -c 4 "$ks" | od -An -tx1 | tr -d ' \n')" in
+  feedfeed | 30*) ;;
+  *) fail "RELEASE_KEYSTORE_BASE64 does not decode to a keystore file" ;;
+esac
+keytool -list -keystore "$ks" -storepass:env KEYSTORE_PASSWORD > /dev/null 2>&1 \
+  || fail "RELEASE_KEYSTORE_PASSWORD does not open the keystore (or the base64 text is cut off)"
+keytool -list -keystore "$ks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null 2>&1 \
+  || fail "RELEASE_KEY_ALIAS is not in the keystore"
+# The bundle build has one password setting, so the key must open with the keystore password.
+keytool -importkeystore -noprompt -srckeystore "$ks" -srcstorepass:env KEYSTORE_PASSWORD \
+  -srcalias "$KEY_ALIAS" -srckeypass:env KEYSTORE_PASSWORD \
+  -destkeystore "$tmp/copy" -deststoretype PKCS12 -deststorepass:env KEYSTORE_PASSWORD > /dev/null 2>&1 \
+  || fail "The key has its own password. The bundle build needs the key and keystore passwords to be the same"
+if [ "$KEY_PASSWORD" != "$KEYSTORE_PASSWORD" ]; then
+  fail "RELEASE_KEY_PASSWORD is wrong: the key opens with the keystore password"
+fi
+echo "All four signing secrets work."
+
+sha=$(keytool -exportcert -keystore "$ks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" 2> /dev/null | sha256sum | cut -d' ' -f1)
+echo "Certificate SHA-256: $sha"
+if [ "$sha" = "$FIRST_RELEASE_SHA256" ]; then
+  echo "Same key as the 1.0.0 release."
+else
+  echo "::warning::This is not the key that signed 1.0.0, so installed 1.0.0 copies can't update to this build."
+fi

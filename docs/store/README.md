@@ -17,9 +17,9 @@ The one checklist for putting Slip Out on Google Play. Everything to paste or up
 - [ ] Add the signing secrets to this repository if they are not there yet (Settings > Secrets and variables > Actions): `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. The bundle build signs the key with the keystore password, so both passwords must be the same.
 - [ ] Back up the keystore file and its password somewhere outside GitHub. Secrets can't be read back.
 - [ ] Make this repository public (Settings > Danger Zone > Change visibility). While it is private, Actions needs a working payment method, and on 22 December 2026 the Release job did not start because of a billing problem. Building on your own PC (below) also works.
+- [ ] Actions > **Release** > **Run workflow** with build `signed-check`. It checks the four secrets, then builds the signed bundle and checks its signature, package, version, target SDK, permissions and 16 KB alignment (`tools/check_bundle.sh`). It publishes nothing.
 - [ ] Merge the 1.2.1 pull request. Merging does not publish anything: the workflow runs only for a published release or by hand.
 - [ ] Actions > **Release** > **Run workflow** on `main`, tag `v1.2.1`, build `release`. It adds the APK and the `.aab` to the GitHub release.
-- [ ] Check the bundle before uploading: `bundletool dump manifest --bundle slip-out-1.2.1.aab` should show the package, version code 10201, target SDK 36 and `VIBRATE` as the only permission. The Play Console upload page shows the same facts.
 
 ## 2. Set up the app in Play Console
 
