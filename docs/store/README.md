@@ -14,7 +14,7 @@ The one checklist for putting Slip Out on Google Play. Everything to paste or up
 
 ## 1. Build the bundle
 
-- [ ] Add the signing secrets to this repository if they are not there yet (Settings > Secrets and variables > Actions): `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. The bundle build signs the key with the keystore password, so both passwords must be the same.
+- [ ] Add the signing secrets to this repository if they are not there yet (Settings > Secrets and variables > Actions): `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.
 - [ ] Back up the keystore file and its password somewhere outside GitHub. Secrets can't be read back.
 - [ ] Make this repository public (Settings > Danger Zone > Change visibility). While it is private, Actions needs a working payment method, and on 22 December 2026 the Release job did not start because of a billing problem. Building on your own PC (below) also works.
 - [ ] Actions > **Release** > **Run workflow** with build `signed-check`. It checks the four secrets, then builds the signed bundle and checks its signature, package, version, target SDK, permissions and 16 KB alignment (`tools/check_bundle.sh`). It publishes nothing.
