@@ -29,8 +29,17 @@ case "$(head -c 4 "$ks" | od -An -tx1 | tr -d ' \n')" in
   feedfeed | 30*) ;;
   *) fail "RELEASE_KEYSTORE_BASE64 does not decode to a keystore file" ;;
 esac
-keytool -list -keystore "$ks" -storepass:env KEYSTORE_PASSWORD > /dev/null 2>&1 \
-  || fail "RELEASE_KEYSTORE_PASSWORD does not open the keystore (or the base64 text is cut off)"
+for name in KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+  if [[ "${!name}" =~ ^[[:space:]]|[[:space:]]$ ]]; then
+    fail "RELEASE_$name starts or ends with a space or line break"
+  fi
+done
+if ! reason=$(keytool -list -keystore "$ks" -storepass:env KEYSTORE_PASSWORD 2>&1); then
+  if grep -qi 'password was incorrect' <<< "$reason"; then
+    fail "RELEASE_KEYSTORE_PASSWORD is wrong: the keystore file is readable, but this password does not open it"
+  fi
+  fail "RELEASE_KEYSTORE_BASE64 is damaged or cut off: the keystore file can't be read"
+fi
 keytool -list -keystore "$ks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null 2>&1 \
   || fail "RELEASE_KEY_ALIAS is not in the keystore"
 # The bundle build has one password setting, so the key must open with the keystore password.
