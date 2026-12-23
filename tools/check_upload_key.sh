@@ -29,6 +29,10 @@ case "$(head -c 4 "$ks" | od -An -tx1 | tr -d ' \n')" in
   feedfeed | 30*) ;;
   *) fail "RELEASE_KEYSTORE_BASE64 does not decode to a keystore file" ;;
 esac
+opens() {
+  TRY=$1 keytool -list -keystore "$ks" -storepass:env TRY > /dev/null 2>&1
+}
+raw_password=$KEYSTORE_PASSWORD
 # Carry on with the trimmed values, so one run also shows whether they are right.
 padded=()
 for name in KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
@@ -45,6 +49,12 @@ if [ ${#padded[@]} -gt 0 ]; then
 fi
 if ! reason=$(keytool -list -keystore "$ks" -storepass:env KEYSTORE_PASSWORD 2>&1); then
   if grep -qi 'password was incorrect' <<< "$reason"; then
+    if opens "$raw_password"; then
+      fail "The keystore password really has a space at its start or end. The bundle build can't use it"
+    fi
+    if opens "$KEY_PASSWORD"; then
+      fail "RELEASE_KEYSTORE_PASSWORD is wrong, but RELEASE_KEY_PASSWORD opens the keystore: use that value for both"
+    fi
     fail "RELEASE_KEYSTORE_PASSWORD is wrong: the keystore file is readable, but this password does not open it"
   fi
   fail "RELEASE_KEYSTORE_BASE64 is damaged or cut off: the keystore file can't be read"
