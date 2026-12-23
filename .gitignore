@@ -2,3 +2,7 @@
 build/
 /_shot.gd
 /_shot.tscn
+/android/
+*.aab
+*.keystore
+*.jks
