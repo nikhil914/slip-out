@@ -29,11 +29,20 @@ case "$(head -c 4 "$ks" | od -An -tx1 | tr -d ' \n')" in
   feedfeed | 30*) ;;
   *) fail "RELEASE_KEYSTORE_BASE64 does not decode to a keystore file" ;;
 esac
+# Carry on with the trimmed values, so one run also shows whether they are right.
+padded=()
 for name in KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-  if [[ "${!name}" =~ ^[[:space:]]|[[:space:]]$ ]]; then
-    fail "RELEASE_$name starts or ends with a space or line break"
+  value=${!name}
+  value=${value#"${value%%[![:space:]]*}"}
+  value=${value%"${value##*[![:space:]]}"}
+  if [ "$value" != "${!name}" ]; then
+    padded+=("RELEASE_$name")
+    printf -v "$name" '%s' "$value"
   fi
 done
+if [ ${#padded[@]} -gt 0 ]; then
+  echo "::error::These secrets start or end with a space or line break: ${padded[*]}"
+fi
 if ! reason=$(keytool -list -keystore "$ks" -storepass:env KEYSTORE_PASSWORD 2>&1); then
   if grep -qi 'password was incorrect' <<< "$reason"; then
     fail "RELEASE_KEYSTORE_PASSWORD is wrong: the keystore file is readable, but this password does not open it"
@@ -50,7 +59,11 @@ keytool -importkeystore -noprompt -srckeystore "$ks" -srcstorepass:env KEYSTORE_
 if [ "$KEY_PASSWORD" != "$KEYSTORE_PASSWORD" ]; then
   fail "RELEASE_KEY_PASSWORD is wrong: the key opens with the keystore password"
 fi
-echo "All four signing secrets work."
+if [ ${#padded[@]} -gt 0 ]; then
+  echo "::error::Without the extra space or line break, all four signing secrets work."
+else
+  echo "All four signing secrets work."
+fi
 
 sha=$(keytool -exportcert -keystore "$ks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" 2> /dev/null | sha256sum | cut -d' ' -f1)
 echo "Certificate SHA-256: $sha"
@@ -59,3 +72,4 @@ if [ "$sha" = "$FIRST_RELEASE_SHA256" ]; then
 else
   echo "::warning::This is not the key that signed 1.0.0, so installed 1.0.0 copies can't update to this build."
 fi
+if [ ${#padded[@]} -gt 0 ]; then exit 1; fi
