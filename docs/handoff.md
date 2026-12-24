@@ -9,7 +9,7 @@ Everything needed to pick up Slip Out as its own project, without reading the re
 | Game | Slip Out |
 | Type | Standalone Android app, portrait |
 | Package | `com.redbrickdev.slipout` |
-| Version | 1.2.1 (version code 10201) |
+| Version | 1.3.0 (version code 10300) |
 | Engine | Godot 4.6.3 stable, GDScript, Compatibility renderer |
 | Tests | GUT 9.6.1, kept in `addons/gut` |
 | Code | [nikhil914/slip-out](https://github.com/nikhil914/slip-out), split out of [`apps/slip_out/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/slip_out) in [nikhil914/rolling-towers](https://github.com/nikhil914/rolling-towers) with its history |
@@ -118,4 +118,4 @@ Plan and audit: [docs/3d-engagement.md](3d-engagement.md). Screenshots before an
 
 Paste this as the first message or the project instructions of a new project for this game:
 
-> You are working on **Slip Out**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.slipout`, current version 1.2.1. The code is at https://github.com/nikhil914/slip-out. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.
+> You are working on **Slip Out**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.slipout`, current version 1.3.0. The code is at https://github.com/nikhil914/slip-out. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.
