@@ -9,7 +9,7 @@ Everything needed to pick up Slip Out as its own project, without reading the re
 | Game | Slip Out |
 | Type | Standalone Android app, portrait |
 | Package | `com.redbrickdev.slipout` |
-| Version | 1.3.0 (version code 10300) |
+| Version | 1.4.0 (version code 10400) |
 | Engine | Godot 4.6.3 stable, GDScript, Compatibility renderer |
 | Tests | GUT 9.6.1, kept in `addons/gut` |
 | Code | [nikhil914/slip-out](https://github.com/nikhil914/slip-out), split out of [`apps/slip_out/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/slip_out) in [nikhil914/rolling-towers](https://github.com/nikhil914/rolling-towers) with its history |
@@ -32,7 +32,7 @@ Arrow path-clearing puzzle. A tight grid of arrow bars. Tap a bar and it slides 
 
 ### Content
 
-30 levels from 5x5 to 10x12, spin tiles in later levels.
+150 levels in 25 worlds, from 5x5 to 10x12, with spin tiles. 23 are marked hard. Endless boards and daily trays come from the same generator.
 
 Full design brief: [docs/new-games/build-prompt.md](https://github.com/nikhil914/rolling-towers/blob/main/docs/new-games/build-prompt.md) (section "Game 2"). Market reasoning: [docs/new-games/trend-research.md](https://github.com/nikhil914/rolling-towers/blob/main/docs/new-games/trend-research.md).
 
@@ -102,15 +102,25 @@ Plan and audit: [docs/3d-engagement.md](3d-engagement.md). Screenshots before an
 - **Board drawing** goes through `SlipStage`. `SlipView` keeps the board, input and all animation timers; a stage only draws them and maps points to cells, so switching Graphics keeps the game as it is. `SlipStage3D` uses a SubViewport sized to the board, an orthographic camera at 60 degrees, a warm sun with a cool fill light (High and Balanced), no real-time shadow map, painted shading in the vertex colours, soft contact shadows and one MultiMesh per part (about 22 nodes and 8 materials on any board). Taps and screen reader rects use the same projection maths as the camera.
 - **Effects** run on `kit/effects_clock.gd` (hit stop and trauma shake, never `Engine.time_scale`). Reduce motion turns off shake, hit stop, idle motion and confetti.
 - **Quality**: `kit/quality.gd` levels and `kit/quality_watch.gd`, which steps Auto down on slow frames and offers Simple board once on Saver.
-- **Daily play** (`kit/engage.gd` over pure classes in `rules/`): `slip_streak.gd` (two freezes, refill every 7 days played), `slip_goals.gd` (three goals a day, one swap), `slip_looks.gd` (8 looks, unlocked by stars, a world, goal days or daily days), `slip_stats.gd`, `slip_achievements.gd` (15 trophies), `slip_best.gd` (fewest taps per level).
+- **Daily play** (`kit/engage.gd` over pure classes in `rules/`): `slip_streak.gd` (two freezes, refill every 7 days played), `slip_goals.gd` (three goals a day, one swap), `slip_looks.gd` (8 looks, unlocked by stars, a world, goal days or daily days), `slip_stats.gd`, `slip_achievements.gd` (15 trophies), `slip_best.gd` (fewest taps per level, removed in 1.4.0).
 - **New settings**: Graphics (`graphics`: 0 Auto, 1 High, 2 Balanced, 3 Saver, 4 Simple board), Screen shake (`shake`: 0 Off, 1 Low, 2 Full). Debug builds: tap the version line in Settings five times for an fps, draw call and primitive overlay.
 - **New save keys** (all have defaults, 1.1 saves load unchanged): `graphics`, `graphics_auto`, `simple_offer`, `shake`, `goals`, `goal_sets`, `stats`, `best`, `fails`, `relief`, `look`, `last_open`; `daily` gains `freezes`, `days`, `refill`, `used`.
 - **Store art**: `tools/store_art.tscn` draws the launcher icon, store icon and feature graphic; `tools/store_shots.tscn` takes the store screenshots.
 - **Tools**: `tools/perf.sh` prints draw calls and primitives for three states; add `balanced` or `saver` for the other levels. `tools/screens_polish.sh <dir>` shoots the board screenshot matrix (`SIZE=1080x2400` for a tall phone).
 
+## 1.4.0: more to play
+
+- **Levels**: `tools/make_levels.gd` keeps the seeds of the first 30 levels, so saved stars stay valid, and picks the other 120 from many seeds with `rules/slip_score.gd`. The score is the average share of pieces that can leave; lower is harder. Each new world gets harder over its six levels and ends on a `hard` one. A run takes about four minutes.
+- **Endless** (`rules/slip_endless.gd`): run key `E<seed>-<board>-<hearts>`. Opens after 6 cleared levels, a heart comes back every 3 boards, every fifth board is an easy one.
+- **Calendar** (`rules/slip_calendar.gd`, `kit/calendar_day.gd`): stars per day for this month and last month. A missed day can be caught up until its month ends. That never changes the streak.
+- **Weekend trays** (`rules/slip_daily.gd`): bigger boards and 3 hints. `SlipRun.RECIPE` marks saved runs, so an unfinished weekend tray from an older version starts over instead of replaying on another board.
+- **No-bump run** (`flow` and `best_flow` in `stats`): pieces slid in a row without a bump, across boards.
+- **Extra heart**: after two losses on a level, until it is cleared.
+- **New setting**: Tap twice to slide (`tap_twice`).
+- **New save keys** (all have defaults, 1.3 saves load unchanged): `endless`, `tap_twice`; `daily` gains `caught` and `months`; `stats` gains `flow` and `best_flow`. `best` is no longer used.
+
 ## Open ideas
 
-- Endless mode from the generator with rising size.
 - New tile types (one-way gates, linked bars).
 - Art pass for bars and the bump effect.
 
@@ -118,4 +128,4 @@ Plan and audit: [docs/3d-engagement.md](3d-engagement.md). Screenshots before an
 
 Paste this as the first message or the project instructions of a new project for this game:
 
-> You are working on **Slip Out**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.slipout`, current version 1.3.0. The code is at https://github.com/nikhil914/slip-out. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.
+> You are working on **Slip Out**, a small offline Android game in Godot 4.6.3 (GDScript, static typing, Compatibility renderer, portrait 1080x1920), package `com.redbrickdev.slipout`, current version 1.4.0. The code is at https://github.com/nikhil914/slip-out. Read `docs/handoff.md` first. Rules live in `rules/` with no Node dependencies, views in `view/`, balance in `data/*.tres`, GUT tests in `tests/unit/`. Run `tools/test.sh` before every commit; it must pass with no errors or warnings. Follow the project rules in that file.

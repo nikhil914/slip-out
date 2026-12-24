@@ -4,7 +4,7 @@ Arrow path-clearing puzzle. A tight grid of arrow bars. Tap a bar and it slides 
 
 Offline, no ads, no data collection. Android only, portrait. Package `com.redbrickdev.slipout`.
 
-Current version: 1.3.0 (reworked 3D board, clearer bumps, daily goals, streak freezes, board looks and trophies).
+Current version: 1.4.0 (150 levels, endless tray, daily calendar, daily goals, streak freezes, board looks and trophies).
 
 ## Download
 

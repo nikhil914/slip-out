@@ -1,6 +1,6 @@
 # Store listing text
 
-Paste these into Play Console > Grow users > Store presence > Main store listing.
+Paste these into Play Console > Grow users > Store presence > Main store listing. The text describes 1.4.0. When you upload an older bundle, use this file from that version's tag.
 
 ## App name (max 30)
 
@@ -26,11 +26,12 @@ HOW IT PLAYS
 - Stuck? A hint shows a piece that can go, and Heal gives one heart back.
 
 WHAT'S INSIDE
-- 30 levels in five worlds, from small trays to a packed 10 by 12 board. Every level can be solved.
-- A new daily tray every day, with a streak that survives a missed day or two.
+- 150 levels in 25 worlds, from small trays to a packed 10 by 12 board. Every level can be solved.
+- An endless tray, where your hearts carry over from board to board.
+- A new daily tray every day, a calendar to fill, and a streak that survives a missed day or two.
 - Three small goals a day.
 - Board looks to earn by playing: walnut, cherry and painted wood, charcoal felt and brass corners.
-- 15 trophies, personal bests and a stats page.
+- 22 trophies, personal bests and a stats page.
 
 PLAY YOUR WAY
 - No ads and no in-app purchases.
@@ -48,8 +49,8 @@ For the first release, in the release notes box of the test track and of product
 ```
 <en-US>
 First release on Google Play.
-- 30 levels in five worlds.
-- A new daily tray, daily goals and streaks.
+- 150 levels and an endless tray.
+- A new daily tray, a calendar, daily goals and streaks.
 - Board looks and trophies to earn.
 - Works offline, no ads.
 </en-US>
