@@ -200,7 +200,7 @@ func _build_materials() -> void:
 	_mat_wood = shader_material(WOOD_SHADER)
 	_mat_wood.set_shader_parameter("use_custom", true)
 	_mat_frame = _mat_wood.duplicate()
-	_mat_wood.set_shader_parameter("rims", PackedColorArray([Color.WHITE, Tokens.c("gold"), Tokens.c("text"), Tokens.c("primary")]))
+	_mat_wood.set_shader_parameter("rims", PackedColorArray([Color.WHITE, Color("#fff1b8"), Tokens.c("text"), Tokens.c("primary")]))
 	_mat_frame.set_shader_parameter("use_custom", false)
 	_mat_plain = painted(0.8)
 	_mat_felt = painted(1.0)

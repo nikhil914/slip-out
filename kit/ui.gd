@@ -121,7 +121,7 @@ static func raised(b: Button, ready: bool) -> void:
 			sb.set_border_width_all(int(Tokens.dp(1.5)))
 		else:
 			var down: bool = state != "normal" and state != "hover"
-			sb.border_color = face.darkened(0.4 if Tokens.dark else 0.2)
+			sb.border_color = face.darkened(0.25 if Tokens.dark else 0.2)
 			sb.border_width_bottom = int(Tokens.dp(1 if down else LIP))
 			sb.expand_margin_top = -Tokens.dp(LIP - 1.0) if down else 0.0
 		b.add_theme_stylebox_override(state, sb)
