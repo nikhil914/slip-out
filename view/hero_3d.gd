@@ -40,19 +40,11 @@ func _ready() -> void:
 	add_child(_vp)
 	var root: Node3D = Node3D.new()
 	_vp.add_child(root)
-	var env: Environment = Environment.new()
-	env.background_mode = Environment.BG_CLEAR_COLOR
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color.WHITE
-	env.ambient_light_energy = 0.5
 	var we: WorldEnvironment = WorldEnvironment.new()
-	we.environment = env
+	we.environment = SlipStage3D.environment(true)
 	root.add_child(we)
-	var sun: DirectionalLight3D = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
-	sun.light_color = Color("#fff0d8")
-	sun.light_energy = 0.95
-	root.add_child(sun)
+	root.add_child(SlipStage3D.light(BoardPalette.SUN_TURN, BoardPalette.SUN, BoardPalette.sun_energy()))
+	root.add_child(SlipStage3D.light(BoardPalette.FILL_TURN, BoardPalette.FILL, BoardPalette.fill_energy()))
 	var cam: Camera3D = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -63,14 +55,13 @@ func _ready() -> void:
 	root.add_child(cam)
 	var wood: ShaderMaterial = SlipStage3D.shader_material(SlipStage3D.WOOD_SHADER)
 	wood.set_shader_parameter("use_custom", false)
-	var plain: StandardMaterial3D = StandardMaterial3D.new()
-	plain.vertex_color_use_as_albedo = true
-	plain.roughness = 0.9
-	var felt_mat: StandardMaterial3D = plain.duplicate()
+	var plain: StandardMaterial3D = SlipStage3D.painted(0.8)
+	var felt_mat: StandardMaterial3D = SlipStage3D.painted(1.0)
 	felt_mat.albedo_color = LookPalette.felt(0)
-	var dent_mat: StandardMaterial3D = plain.duplicate()
+	var dent_mat: StandardMaterial3D = felt_mat.duplicate()
 	dent_mat.albedo_color = LookPalette.socket(0)
 	var shade: ShaderMaterial = SlipStage3D.shader_material(SlipStage3D.SHADOW_SHADER)
+	shade.set_shader_parameter("shade", BoardPalette.shade())
 	var pad: float = SlipStage3D.FELT_PAD * 2.0
 	_add(root, MeshKit.tray(W + pad, H + pad, SlipStage3D.RAIL, SlipStage3D.RAIL_TOP, -0.04 - SlipStage3D.BASE_H, 0), _tinted(wood, LookPalette.frame(), LookPalette.grain() * 1.4))
 	_add(root, MeshKit.bed(W + pad, H + pad), felt_mat)
@@ -80,7 +71,7 @@ func _ready() -> void:
 	for p: Array in PIECES:
 		var dir: int = int(p[1])
 		var length: int = int(p[2])
-		var m: MeshInstance3D = _add(root, SlipStage3D._bar_mesh(length), _tinted(wood, LookPalette.body(dir, false), LookPalette.grain()))
+		var m: MeshInstance3D = _add(root, SlipStage3D._bar_mesh(length), _tinted(wood, LookPalette.body(dir, false), LookPalette.piece_grain()))
 		m.add_child(_part(SlipStage3D.face_mesh(length, dir), plain))
 		_pieces.append(m)
 		var foot: Vector2 = Vector2(length - SlipStage3D.GAP, 1.0 - SlipStage3D.GAP) * 0.5

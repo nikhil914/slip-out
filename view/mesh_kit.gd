@@ -347,16 +347,16 @@ static func dent(side: float, radius: float, detail: int) -> ArrayMesh:
 		return _cache[key]
 	var plan: Array[PackedVector2Array] = _plan(Vector2(side, side) * 0.5, radius, [3, 2, 2][detail])
 	var rim: Loop = _loop(plan, radius, 0.0, 1.0, Color.WHITE)
-	var inner: Loop = _loop(plan, radius - 0.07, 0.0, 1.0, _grey(0.86, 1.0))
+	var inner: Loop = _loop(plan, radius - 0.07, 0.0, 1.0, _grey(0.93, 1.0))
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i: int in rim.pts.size() - 1:
 		for v: Array in [[rim, i], [rim, i + 1], [inner, i + 1], [rim, i], [inner, i + 1], [inner, i]]:
 			var l: Loop = v[0]
 			var at: int = v[1]
-			var tone: float = 0.86
+			var tone: float = 0.93
 			if l == rim:
-				tone = 0.83 + 0.17 * plan[1][at].y - 0.04 * maxf(-plan[1][at].x, 0.0)
+				tone = 0.87 + 0.13 * plan[1][at].y - 0.04 * maxf(-plan[1][at].x, 0.0)
 			st.set_normal(Vector3.UP)
 			st.set_color(_grey(tone, 1.0))
 			st.set_uv(l.uv[at])
@@ -534,20 +534,20 @@ static func mark(dir: int) -> Mesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	match dir:
 		0:
-			_add_prism(st, PackedVector2Array([Vector2(0.075, 0.024), Vector2(-0.075, 0.024), Vector2(-0.075, -0.024), Vector2(0.075, -0.024)]), 0.02)
+			_add_prism(st, PackedVector2Array([Vector2(0.085, 0.03), Vector2(-0.085, 0.03), Vector2(-0.085, -0.03), Vector2(0.085, -0.03)]), 0.02)
 		1:
-			_add_prism(st, _circle(0.052, 10), 0.02)
+			_add_prism(st, _circle(0.06, 10), 0.02)
 		2:
-			var outer: PackedVector2Array = _circle(0.066, 12)
-			var inner: PackedVector2Array = _circle(0.034, 12)
+			var outer: PackedVector2Array = _circle(0.074, 12)
+			var inner: PackedVector2Array = _circle(0.036, 12)
 			for i: int in 12:
 				var j: int = (i + 1) % 12
 				for tri: Array[Vector2] in [[outer[i], outer[j], inner[j]] as Array[Vector2], [outer[i], inner[j], inner[i]] as Array[Vector2]]:
 					_tri(st, [Vector3(tri[0].x, 0.02, tri[0].y), Vector3(tri[1].x, 0.02, tri[1].y), Vector3(tri[2].x, 0.02, tri[2].y)], Vector3.UP, Color.WHITE)
 		_:
 			for turn: float in [PI * 0.25, -PI * 0.25]:
-				var along: Vector2 = Vector2.from_angle(turn) * 0.074
-				var side: Vector2 = along.orthogonal().normalized() * 0.021
+				var along: Vector2 = Vector2.from_angle(turn) * 0.082
+				var side: Vector2 = along.orthogonal().normalized() * 0.025
 				_add_prism(st, PackedVector2Array([along + side, -along + side, -along - side, along - side]), 0.02)
 	return _finish(st, key)
 

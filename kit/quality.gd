@@ -25,6 +25,11 @@ static func is_auto() -> bool:
 	return int(Save.get_value("graphics", 0)) == SETTING_AUTO
 
 
+## The cool second light; Saver folds it into the ambient light.
+static func fill_light(level: int) -> bool:
+	return level <= Level.BALANCED
+
+
 static func msaa(level: int) -> bool:
 	return level <= Level.BALANCED
 

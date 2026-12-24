@@ -35,12 +35,11 @@ var _root: Node3D
 var _board_root: Node3D
 var _cam: Camera3D
 var _sun: DirectionalLight3D
+var _fill_light: DirectionalLight3D
 var _env: Environment
 var _overlay: Control
 var _built: Vector2i = Vector2i(-1, -1)
 var _built_world: int = -1
-var _sun_energy: float = 0.95
-var _ambient: float = 0.5
 
 var _size: float = 10.0
 var _cx: float = 0.0
@@ -108,6 +107,7 @@ func _ready() -> void:
 	_vp.handle_input_locally = false
 	_vp.gui_disable_input = true
 	_vp.disable_3d = false
+	_vp.transparent_bg = true
 	_vp.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	_vp.msaa_3d = Viewport.MSAA_2X if Quality.msaa(quality) else Viewport.MSAA_DISABLED
 	# Compatibility in 4.6 scales the 3D buffer with bilinear filtering; UI is not affected.
@@ -139,16 +139,8 @@ func _ready() -> void:
 # --- scene -----------------------------------------------------------------
 
 func _build_env() -> void:
+	_env = environment(Quality.fill_light(quality))
 	var we: WorldEnvironment = WorldEnvironment.new()
-	_env = Environment.new()
-	_env.background_mode = Environment.BG_COLOR
-	_env.background_color = Tokens.c("bg")
-	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = Color("#d9dde8")
-	_ambient = 0.5
-	_env.ambient_light_energy = _ambient
-	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	_env.glow_enabled = false
 	we.environment = _env
 	_root.add_child(we)
 	_cam = Camera3D.new()
@@ -158,14 +150,42 @@ func _build_env() -> void:
 	_cam.far = 120.0
 	_cam.current = true
 	_root.add_child(_cam)
-	_sun = DirectionalLight3D.new()
-	_sun.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
-	_sun.light_color = Color("#fff0d8")
-	_sun_energy = 0.95
-	_sun.light_energy = _sun_energy
+	_sun = light(BoardPalette.SUN_TURN, BoardPalette.SUN, BoardPalette.sun_energy())
 	_root.add_child(_sun)
+	if Quality.fill_light(quality):
+		_fill_light = light(BoardPalette.FILL_TURN, BoardPalette.FILL, BoardPalette.fill_energy())
+		_root.add_child(_fill_light)
 	_board_root = Node3D.new()
 	_root.add_child(_board_root)
+
+
+## Ambient light only; the page colour shows through behind the tray.
+static func environment(with_fill: bool) -> Environment:
+	var env: Environment = Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = BoardPalette.ambient()
+	env.ambient_light_energy = BoardPalette.ambient_energy(with_fill)
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	return env
+
+
+static func light(turn: Vector3, col: Color, energy: float) -> DirectionalLight3D:
+	var l: DirectionalLight3D = DirectionalLight3D.new()
+	l.rotation_degrees = turn
+	l.light_color = col
+	l.light_energy = energy
+	l.shadow_enabled = false
+	return l
+
+
+## Painted, matte parts coloured by their vertex and instance colours.
+static func painted(roughness: float) -> StandardMaterial3D:
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = roughness
+	m.metallic_specular = 0.25
+	return m
 
 
 func _build_materials() -> void:
@@ -173,17 +193,8 @@ func _build_materials() -> void:
 	_mat_wood.set_shader_parameter("use_custom", true)
 	_mat_frame = _mat_wood.duplicate()
 	_mat_frame.set_shader_parameter("use_custom", false)
-	_mat_plain = StandardMaterial3D.new()
-	_mat_plain.vertex_color_use_as_albedo = true
-	_mat_plain.roughness = 0.6
-	_mat_plain.metallic_specular = 0.4
-	_mat_plain.rim_enabled = true
-	_mat_plain.rim = 0.15
-	_mat_plain.rim_tint = 0.5
-	_mat_felt = StandardMaterial3D.new()
-	_mat_felt.vertex_color_use_as_albedo = true
-	_mat_felt.roughness = 1.0
-	_mat_felt.metallic_specular = 0.15
+	_mat_plain = painted(0.8)
+	_mat_felt = painted(1.0)
 	_mat_socket = _mat_felt.duplicate()
 	_mat_outline = shader_material(OUTLINE_SHADER)
 	_mat_glow = StandardMaterial3D.new()
@@ -193,6 +204,7 @@ func _build_materials() -> void:
 	_mat_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat_shadow = shader_material(SHADOW_SHADER)
 	_mat_shadow.set_shader_parameter("round_radius", PUCK_R)
+	_mat_shadow.set_shader_parameter("shade", BoardPalette.shade())
 
 
 static func shader_material(code: String) -> ShaderMaterial:
@@ -480,8 +492,10 @@ func tick(delta: float) -> void:
 	_cam.v_offset = shake.y
 	_cam.basis = _cam_basis * Basis(Vector3.BACK, shake.z)
 	var dim: float = BarMotion.dim(view._lost_t, Tokens.reduce_motion)
-	_sun.light_energy = _sun_energy * (1.0 - dim * 1.1)
-	_env.ambient_light_energy = _ambient * (1.0 - dim * 0.9)
+	_sun.light_energy = BoardPalette.sun_energy() * (1.0 - dim * 1.1)
+	if _fill_light != null:
+		_fill_light.light_energy = BoardPalette.fill_energy() * (1.0 - dim)
+	_env.ambient_light_energy = BoardPalette.ambient_energy(_fill_light != null) * (1.0 - dim * 0.9)
 	_fill()
 	_step_particles(delta)
 	_overlay.queue_redraw()
@@ -589,7 +603,7 @@ func _add_piece(dir: int, length: int, spin: bool, xf: Transform3D, col: Color, 
 	if sc <= 0.001:
 		return
 	var stretch: float = 0.0 if spin else (length - 1) * 0.5
-	(_pucks if spin else _bars).add(xf, col, Color(LookPalette.grain(), 0.0, stretch, 0.0))
+	(_pucks if spin else _bars).add(xf, col, Color(LookPalette.piece_grain(), 0.0, stretch, 0.0))
 	var top: float = (PUCK_H if spin else PIECE_H) * 0.5
 	var hx: float = PUCK_FACE if spin else (length - 1) * 0.5
 	var ink: Color = BoardPalette.INK
@@ -609,7 +623,7 @@ func _add_piece(dir: int, length: int, spin: bool, xf: Transform3D, col: Color, 
 	if aid:
 		var mark_col: Color = BoardPalette.INK.lerp(col, 0.25)
 		if spin:
-			_marks[dir].add(xf * Transform3D(Basis.from_scale(Vector3(1.15, 1.0, 1.15)), Vector3(-0.17, top - 0.005, 0.0)), mark_col)
+			_marks[dir].add(xf * Transform3D(Basis.from_scale(Vector3(0.9, 1.0, 0.9)), Vector3(-0.15, top - 0.005, 0.0)), mark_col)
 		else:
 			for sx: float in [-1.0, 1.0]:
 				for sz: float in [-1.0, 1.0]:
@@ -752,8 +766,8 @@ void fragment() {
 	g = smoothstep(0.55, 1.0, g) * (0.6 + 0.4 * sin(UV.x * 5.0 + wave * 9.0));
 	vec3 base = COLOR.rgb * tint.rgb;
 	ALBEDO = base * (1.0 - grain_amount * g);
-	ROUGHNESS = 0.68;
-	SPECULAR = 0.3;
+	ROUGHNESS = 0.86;
+	SPECULAR = 0.25;
 }
 """
 

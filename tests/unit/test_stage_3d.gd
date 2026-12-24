@@ -160,3 +160,22 @@ func test_quality_levels_map_from_the_setting() -> void:
 	assert_eq(Quality.level_for(4, 0), Quality.Level.SIMPLE)
 	assert_false(Quality.msaa(Quality.Level.SAVER))
 	assert_lt(Quality.render_scale(Quality.Level.SAVER), Quality.render_scale(Quality.Level.HIGH))
+
+
+func test_lights_keep_tops_close_to_their_palette_colour() -> void:
+	var before: bool = Tokens.dark
+	for dark: bool in [false, true]:
+		Tokens.dark = dark
+		for with_fill: bool in [false, true]:
+			var sum: float = BoardPalette.ambient_energy(with_fill)
+			sum += BoardPalette.sun_energy() * sin(deg_to_rad(-BoardPalette.SUN_TURN.x))
+			if with_fill:
+				sum += BoardPalette.fill_energy() * sin(deg_to_rad(-BoardPalette.FILL_TURN.x))
+			assert_between(sum * MeshKit.SHADE_TOP, 0.92, 1.1, "dark %s, fill %s" % [dark, with_fill])
+	Tokens.dark = before
+
+
+func test_saver_drops_the_second_light() -> void:
+	assert_true(Quality.fill_light(Quality.Level.HIGH))
+	assert_true(Quality.fill_light(Quality.Level.BALANCED))
+	assert_false(Quality.fill_light(Quality.Level.SAVER))
