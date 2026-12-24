@@ -99,14 +99,14 @@ Keep the package name and the signing key. The key changed once, in 1.2.1, so a 
 
 Plan and audit: [docs/3d-engagement.md](3d-engagement.md). Screenshots before and after: `docs/screens/3d/`.
 
-- **Board drawing** goes through `SlipStage`. `SlipView` keeps the board, input and all animation timers; a stage only draws them and maps points to cells, so switching Graphics keeps the game as it is. `SlipStage3D` uses a SubViewport sized to the board, an orthographic camera at 60 degrees, one warm sun (shadows on High only), blob shadows under pieces and one MultiMesh per part (about 24 nodes and 8 materials on any board). Taps and screen reader rects use the same projection maths as the camera.
+- **Board drawing** goes through `SlipStage`. `SlipView` keeps the board, input and all animation timers; a stage only draws them and maps points to cells, so switching Graphics keeps the game as it is. `SlipStage3D` uses a SubViewport sized to the board, an orthographic camera at 60 degrees, a warm sun with a cool fill light (High and Balanced), no real-time shadow map, painted shading in the vertex colours, soft contact shadows and one MultiMesh per part (about 22 nodes and 8 materials on any board). Taps and screen reader rects use the same projection maths as the camera.
 - **Effects** run on `kit/effects_clock.gd` (hit stop and trauma shake, never `Engine.time_scale`). Reduce motion turns off shake, hit stop, idle motion and confetti.
 - **Quality**: `kit/quality.gd` levels and `kit/quality_watch.gd`, which steps Auto down on slow frames and offers Simple board once on Saver.
 - **Daily play** (`kit/engage.gd` over pure classes in `rules/`): `slip_streak.gd` (two freezes, refill every 7 days played), `slip_goals.gd` (three goals a day, one swap), `slip_looks.gd` (8 looks, unlocked by stars, a world, goal days or daily days), `slip_stats.gd`, `slip_achievements.gd` (15 trophies), `slip_best.gd` (fewest taps per level).
 - **New settings**: Graphics (`graphics`: 0 Auto, 1 High, 2 Balanced, 3 Saver, 4 Simple board), Screen shake (`shake`: 0 Off, 1 Low, 2 Full). Debug builds: tap the version line in Settings five times for an fps, draw call and primitive overlay.
 - **New save keys** (all have defaults, 1.1 saves load unchanged): `graphics`, `graphics_auto`, `simple_offer`, `shake`, `goals`, `goal_sets`, `stats`, `best`, `fails`, `relief`, `look`, `last_open`; `daily` gains `freezes`, `days`, `refill`, `used`.
 - **Store art**: `tools/store_art.tscn` draws the launcher icon, store icon and feature graphic; `tools/store_shots.tscn` takes the store screenshots.
-- **Tools**: `tools/perf.sh` prints draw calls and primitives for three states; `tools/screens_3d.tscn` takes the before and after screenshots.
+- **Tools**: `tools/perf.sh` prints draw calls and primitives for three states; add `balanced` or `saver` for the other levels. `tools/screens_polish.sh <dir>` shoots the board screenshot matrix (`SIZE=1080x2400` for a tall phone).
 
 ## Open ideas
 
