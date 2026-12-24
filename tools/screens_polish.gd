@@ -114,12 +114,11 @@ func _play(v: SlipView, state: String) -> void:
 			for k: int in 2:
 				v.call("_tap", v.board.free_bar())
 				await _frames(9)
-			await _frames(6)
 		"win":
 			while v.board.state == SlipBoard.State.PLAYING:
 				v.call("_tap", v.board.free_bar())
 				await _frames(3)
-			await _frames(28)
+			await _frames(38)
 
 
 func _blocked(board: SlipBoard) -> int:

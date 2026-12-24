@@ -64,5 +64,8 @@ func add(t: Transform3D, col: Color, custom: Color = Color(0, 0, 0, 0)) -> void:
 
 
 func commit() -> void:
+	node.visible = count > 0
+	if count == 0:
+		return
 	node.multimesh.buffer = _buf
 	node.multimesh.visible_instance_count = count

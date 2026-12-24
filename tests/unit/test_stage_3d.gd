@@ -179,3 +179,50 @@ func test_saver_drops_the_second_light() -> void:
 	assert_true(Quality.fill_light(Quality.Level.HIGH))
 	assert_true(Quality.fill_light(Quality.Level.BALANCED))
 	assert_false(Quality.fill_light(Quality.Level.SAVER))
+
+
+func _bump(v: SlipView) -> SlipBar:
+	for i: int in v.board.bars.size():
+		var at: int = SlipDescribe.blocker(v.board, i)
+		if at >= 0 and not v.board.bars[i].spin:
+			var blocker: SlipBar = v.board.bars[at]
+			v.call("_tap", i)
+			return blocker
+	return null
+
+
+func test_bump_lands_after_the_lunge_and_marks_the_blocker() -> void:
+	Tokens.reduce_motion = false
+	var v: SlipView = await _view(12)
+	var blocker: SlipBar = _bump(v)
+	assert_not_null(blocker)
+	assert_true((v.get("_shaken") as Dictionary).has(blocker))
+	assert_gt(float(v.get("_contact_t")), 0.0)
+	assert_eq((v.stage as SlipStage3D).live_particles(), 0)
+	v.call("_process", BarMotion.CONTACT + 0.001)
+	assert_lt(float(v.get("_contact_t")), 0.0)
+	assert_gt((v.stage as SlipStage3D).live_particles(), 0)
+	assert_true((v.get("_clock") as EffectsClock).is_stopped())
+
+
+func test_reduce_motion_bump_is_still() -> void:
+	Save.data["reduce_motion"] = 1
+	Tokens.reduce_motion = true
+	var v: SlipView = await _view(12)
+	assert_not_null(_bump(v))
+	assert_lt(float(v.get("_contact_t")), 0.0)
+	assert_eq((v.stage as SlipStage3D).live_particles(), 0)
+	assert_false((v.get("_clock") as EffectsClock).is_stopped())
+	Tokens.reduce_motion = false
+
+
+func test_particles_never_outgrow_the_pool() -> void:
+	Tokens.reduce_motion = false
+	var v: SlipView = await _view(12)
+	var st: SlipStage3D = v.stage
+	for k: int in 12:
+		st.call("_celebrate")
+	assert_lte(st.live_particles(), SlipStage3D.MAX_PARTICLES)
+	var before: int = st.node_count()
+	st.tick(0.016)
+	assert_eq(st.node_count(), before)

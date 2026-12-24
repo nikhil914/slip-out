@@ -120,8 +120,9 @@ func _place() -> void:
 		if not Tokens.reduce_motion:
 			if local > 0.0:
 				dist = BarMotion.slide_offset(minf(local, BarMotion.slide_time(false)), 4.0, false)
-				drop = -maxf(dist - 2.0, 0.0) * maxf(dist - 2.0, 0.0) * 1.5
-				sc = clampf(1.0 - (local - 0.4) * 2.0, 0.0, 1.0)
+				drop = -maxf(dist - 2.0, 0.0) * maxf(dist - 2.0, 0.0) * 0.4
+				# Gone before it reaches the edge of the picture.
+				sc = clampf((2.9 - dist) / 1.2, 0.0, 1.0)
 			# pop back in at the end of the loop
 			var back: float = LOOP - 0.6
 			if _t > back:

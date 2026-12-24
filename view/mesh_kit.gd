@@ -388,6 +388,23 @@ static func soft_plate(half: Vector2, radius: float, spread: float, detail: int)
 	return _finish(st, key)
 
 
+## Soft round puff of radius 1, facing up: solid in the middle, clear at the edge.
+static func puff() -> ArrayMesh:
+	if _cache.has("puff"):
+		return _cache["puff"]
+	var plan: Array[PackedVector2Array] = _round_plan(14)
+	var loops: Array[Loop] = [
+		_loop(plan, 0.35, 0.0, 1.0, Color(1, 1, 1, 0.85)),
+		_loop(plan, 0.7, 0.0, 1.0, Color(1, 1, 1, 0.4)),
+		_loop(plan, 1.0, 0.0, 1.0, Color(1, 1, 1, 0.0)),
+	]
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_loft(st, loops)
+	_lid(st, loops[0])
+	return _finish(st, "puff")
+
+
 ## Low dome of radius 1 for eyes and pupils; scale it flat.
 static func dome(detail: int) -> ArrayMesh:
 	var key: String = "dome%d" % detail
@@ -407,17 +424,28 @@ static func dome(detail: int) -> ArrayMesh:
 	return _finish(st, key)
 
 
-## The same shape without painted shades, for flat outlines.
-static func unpainted(mesh: ArrayMesh) -> ArrayMesh:
-	var key: String = "unpainted%d" % mesh.get_instance_id()
+## Flat ring around the outline of a piece. The outline shader pushes the outer edge (UV.x 1)
+## out along its normal.
+static func band(plan: Array[PackedVector2Array], radius: float, key: String) -> ArrayMesh:
 	if _cache.has(key):
 		return _cache[key]
-	var arr: Array = mesh.surface_get_arrays(0)
-	arr[Mesh.ARRAY_COLOR] = null
-	var out: ArrayMesh = ArrayMesh.new()
-	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	_cache[key] = out
-	return out
+	var inner: Loop = _loop(plan, radius - 0.05, 0.0, 0.0, Color.WHITE)
+	var outer: Loop = _loop(plan, radius, 0.0, 0.0, Color.WHITE)
+	for i: int in inner.uv.size():
+		inner.uv[i] = Vector2.ZERO
+		outer.uv[i] = Vector2.RIGHT
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_loft(st, [inner, outer])
+	return _finish(st, key)
+
+
+static func bar_band(box: Vector3, detail: int) -> ArrayMesh:
+	return band(_plan(Vector2(box.x, box.z) * 0.5, 0.16, CORNER_STEPS[detail]), 0.16, "band%s|%d" % [box, detail])
+
+
+static func puck_band(radius: float, detail: int) -> ArrayMesh:
+	return band(_round_plan(ROUND_SIDES[detail]), radius, "band%.3f|%d" % [radius, detail])
 
 
 ## Adds a copy of a mesh with its vertex colours multiplied by col, to bake several parts into one.

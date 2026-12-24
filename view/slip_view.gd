@@ -50,6 +50,11 @@ var _glow_box: StyleBoxFlat
 var _glowing: bool = false
 var _hint_offer: bool = false
 var _end_t: float = -1.0
+## Time until the last bump lands, or -1; the shake, haptic and heart wait for it.
+var _contact_t: float = -1.0
+var _contact_bar: SlipBar = null
+var _contact_block: SlipBar = null
+var _contact_heart: int = 0
 var _tip_t: float = -1.0
 var _clock: EffectsClock = EffectsClock.new()
 var _heart_bits: ParticlePool = ParticlePool.new(16, 0.6, 5)
@@ -254,11 +259,15 @@ func _process(delta: float) -> void:
 	var reduce: bool = Tokens.reduce_motion
 	for i: int in range(_leaving.size() - 1, -1, -1):
 		_leaving[i]["t"] = float(_leaving[i]["t"]) + fx
-		if float(_leaving[i]["t"]) >= BarMotion.slide_time(reduce):
+		if float(_leaving[i]["t"]) >= BarMotion.slide_time(reduce, float(_leaving[i]["travel"])):
 			_leaving.remove_at(i)
 	_age(_bumped, fx, BarMotion.BUMP)
-	_age(_shaken, fx, maxf(BarMotion.SHAKE, SQUINT))
+	_age(_shaken, fx, BarMotion.BLOCK_GLOW)
 	_age(_spun, fx, BarMotion.SPIN)
+	if _contact_t >= 0.0:
+		_contact_t -= fx
+		if _contact_t < 0.0:
+			_land_bump()
 	_heart_bits.step(delta)
 	if _flash_t >= 0.0:
 		_flash_t += fx
@@ -395,6 +404,8 @@ func _start_preview(bar: SlipBar) -> void:
 # --- actions ---------------------------------------------------------------
 
 func _tap(index: int) -> void:
+	if _contact_t >= 0.0:
+		_land_bump()
 	var bar: SlipBar = board.bars[index]
 	var path: Array[Vector2i] = board.exit_path(bar)
 	var blocker: int = SlipDescribe.blocker(board, index)
@@ -428,18 +439,19 @@ func _tap(index: int) -> void:
 		SlipBoard.Tap.BUMP:
 			_bumped[bar] = {"t": 0.0, "gap": path.find(block_at)}
 			if blocker_bar != null:
-				_shaken[blocker_bar] = {"t": 0.0}
+				_shaken[blocker_bar] = {"t": 0.0 if Tokens.reduce_motion else -BarMotion.CONTACT, "dir": bar.dir}
 			_flash_cells = path.slice(0, maxi(path.find(block_at) + 1, 1))
 			_flash_t = 0.0
 			_streak = 0
 			noted.emit("bump", 0)
-			_heart_t[clampi(hearts_before - 1, 0, _heart_t.size() - 1)] = 0.0
-			_heart_gain = false
-			stage.on_bump(bar, blocker_bar)
-			_clock.add_trauma(0.45)
-			_break_heart(hearts_before - 1)
+			_contact_bar = bar
+			_contact_block = blocker_bar
+			_contact_heart = hearts_before - 1
+			_contact_t = BarMotion.CONTACT
+			# Phones start a sound a little late, so it goes first and lands with the contact.
 			Sfx.play("bump")
-			Sfx.haptic("thud")
+			if Tokens.reduce_motion:
+				_land_bump()
 			_say(Strings.LIVE_BUMP % [block_at.y + 1, block_at.x + 1, board.hearts])
 			if board.state == SlipBoard.State.PLAYING and board.hearts == 1:
 				_row_t = 0.0
@@ -460,7 +472,7 @@ func _tap(index: int) -> void:
 		_clock.hit_stop(0.07)
 		stage.on_win()
 		_say(Strings.LIVE_WIN % board.stars())
-		_end_t = BarMotion.slide_time(Tokens.reduce_motion) + 0.5
+		_end_t = BarMotion.slide_time(Tokens.reduce_motion, travel) + (0.35 if Tokens.reduce_motion else 0.75)
 	elif board.state == SlipBoard.State.LOST:
 		_say(Strings.LIVE_LOSS)
 		lost_blocker = blocker_bar
@@ -468,6 +480,22 @@ func _tap(index: int) -> void:
 		stage.on_loss()
 		_end_t = 0.8
 	_refresh()
+
+
+## The beat of a bump: everything that says "blocked" happens together here.
+func _land_bump() -> void:
+	_contact_t = -1.0
+	var level: int = Quality.current()
+	stage.on_contact(_contact_bar, _contact_block)
+	if Quality.bump_stop(level):
+		_clock.hit_stop(0.05)
+	if Quality.bump_dust(level):
+		var d: Vector2i = SlipBar.DIRS[_contact_bar.dir]
+		_clock.kick(Vector2(-d.x, d.y))
+	_heart_t[clampi(_contact_heart, 0, _heart_t.size() - 1)] = 0.0
+	_heart_gain = false
+	_break_heart(_contact_heart)
+	Sfx.haptic("thud")
 
 
 func _on_hint() -> void:
@@ -643,7 +671,7 @@ func _rebuild_access() -> void:
 func _draw_hearts() -> void:
 	var r: float = Tokens.dp(11)
 	var y: float = _hearts.size.y * 0.5
-	var full: int = board.hearts
+	var full: int = board.hearts + (1 if _contact_t >= 0.0 else 0)
 	var shown: int = maxi(3, full)
 	var pulse: float = BarMotion.row_pulse(_row_t, Tokens.reduce_motion) if _row_t >= 0.0 else 1.0
 	for i: int in shown:

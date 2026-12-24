@@ -8,7 +8,7 @@ enum Level { HIGH, BALANCED, SAVER, SIMPLE }
 const SETTING_AUTO: int = 0
 const SETTING_SIMPLE: int = 4
 const RENDER_SCALE: Array[float] = [1.0, 0.85, 0.7]
-const PARTICLES: Array[float] = [1.0, 0.7, 0.4]
+const PARTICLES: Array[float] = [1.0, 0.5, 0.25]
 
 
 static func level_for(setting: int, auto_level: int) -> int:
@@ -40,6 +40,16 @@ static func render_scale(level: int) -> float:
 
 static func particle_share(level: int) -> float:
 	return PARTICLES[clampi(level, 0, PARTICLES.size() - 1)]
+
+
+## Short freeze when a piece bumps.
+static func bump_stop(level: int) -> bool:
+	return level <= Level.BALANCED
+
+
+## Dust and a camera nudge when a piece bumps.
+static func bump_dust(level: int) -> bool:
+	return level == Level.HIGH
 
 
 static func idle_motion(level: int) -> bool:

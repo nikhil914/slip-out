@@ -63,7 +63,8 @@ func on_left(_bar: SlipBar, _path: Array[Vector2i]) -> void:
 	pass
 
 
-func on_bump(_bar: SlipBar, _blocker: SlipBar) -> void:
+## The lunging piece meets the one that blocks it, a moment after on_bump.
+func on_contact(_bar: SlipBar, _blocker: SlipBar) -> void:
 	pass
 
 

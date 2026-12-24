@@ -2,11 +2,26 @@ extends GutTest
 
 
 func test_slide_ends_off_board_and_faded() -> void:
-	for reduce: bool in [false, true]:
-		var t: float = BarMotion.slide_time(reduce)
-		assert_almost_eq(BarMotion.slide_offset(t, 5.0, reduce), 5.0, 0.001)
-		assert_almost_eq(BarMotion.slide_alpha(t, reduce), 0.0, 0.001)
-		assert_almost_eq(BarMotion.slide_alpha(0.0, reduce), 1.0, 0.001)
+	for travel: float in [2.0, 5.0, 12.0]:
+		var t: float = BarMotion.slide_time(false, travel)
+		assert_almost_eq(BarMotion.slide_offset(t, travel, false), travel, 0.001)
+		assert_almost_eq(BarMotion.slide_alpha(t, false, travel), 0.0, 0.001)
+		assert_almost_eq(BarMotion.slide_alpha(0.0, false, travel), 1.0, 0.001)
+
+
+func test_reduced_slide_fades_in_place() -> void:
+	var total: float = BarMotion.slide_time(true)
+	for k: int in 11:
+		assert_eq(BarMotion.slide_offset(total * k / 10.0, 5.0, true), 0.0)
+	assert_almost_eq(BarMotion.slide_alpha(0.0, true), 1.0, 0.001)
+	assert_almost_eq(BarMotion.slide_alpha(total * 0.5, true), 0.5, 0.001)
+	assert_almost_eq(BarMotion.slide_alpha(total, true), 0.0, 0.001)
+
+
+func test_long_runs_take_a_little_longer_but_stay_snappy() -> void:
+	assert_gt(BarMotion.slide_time(false, 10.0), BarMotion.slide_time(false, 3.0))
+	assert_lt(BarMotion.slide_time(false, 40.0), 0.5)
+	assert_between(BarMotion.ANTICIPATE, 0.035, 0.05)
 
 
 func test_slide_pulls_back_first_unless_reduced() -> void:
@@ -27,6 +42,28 @@ func test_bump_lunges_then_rests() -> void:
 	for k: int in 60:
 		peak = maxf(peak, BarMotion.bump_offset(BarMotion.BUMP * k / 60.0, 9, false))
 	assert_lte(peak, BarMotion.BUMP_MAX + 0.001)
+
+
+func test_bump_peaks_at_contact() -> void:
+	assert_almost_eq(BarMotion.bump_offset(BarMotion.CONTACT, 2, false), BarMotion.lunge(2), 0.001)
+	assert_lt(BarMotion.bump_offset(BarMotion.CONTACT * 0.5, 2, false), BarMotion.lunge(2) * 0.5)
+
+
+func test_reduced_bump_lights_the_blocker_without_moving() -> void:
+	for k: int in 40:
+		var t: float = BarMotion.BLOCK_GLOW * k / 40.0
+		assert_eq(BarMotion.bump_offset(t, 2, true), 0.0)
+		assert_eq(BarMotion.shake(t, true), 0.0)
+	assert_eq(BarMotion.block_glow(BarMotion.BLOCK_GLOW * 0.5, true), 1.0)
+	assert_eq(BarMotion.block_glow(BarMotion.BLOCK_GLOW, true), 0.0)
+
+
+func test_blocker_glow_waits_for_contact_then_fades() -> void:
+	assert_eq(BarMotion.block_glow(-0.01, false), 0.0)
+	assert_almost_eq(BarMotion.block_glow(0.0, false), 1.0, 0.001)
+	for k: int in 40:
+		assert_between(BarMotion.block_glow(BarMotion.BLOCK_GLOW * k / 40.0, false), 0.0, 1.0)
+	assert_eq(BarMotion.block_glow(BarMotion.BLOCK_GLOW, false), 0.0)
 
 
 func test_lunge_is_clamped() -> void:

@@ -23,6 +23,8 @@ const TAP_PLANE: float = 0.22
 const YAW: Array[float] = [PI * 0.5, 0.0, -PI * 0.5, PI]
 const MAX_PARTICLES: int = 64
 const OUTLINE: float = 0.055
+## Colours the wood shader can light a top edge with; in this order.
+enum Rim { BLOCK, HINT, PREVIEW, FOCUS }
 
 var quality: int = Quality.Level.HIGH
 ## Camera shake from the effects clock: x, y in board units, z roll in radians.
@@ -68,6 +70,7 @@ var _marks: Array[MmBatch] = []
 var _shadows: MmBatch
 var _tiles: MmBatch
 var _sparks: MmBatch
+var _puffs: MmBatch
 var _dents: MmBatch
 ## Batches refilled every frame.
 var _live: Array[MmBatch] = []
@@ -80,9 +83,13 @@ var _p_max: PackedFloat32Array = PackedFloat32Array()
 var _p_size: PackedFloat32Array = PackedFloat32Array()
 var _p_col: PackedColorArray = PackedColorArray()
 var _p_gravity: PackedFloat32Array = PackedFloat32Array()
+## 1 for a soft puff of dust, 0 for a wooden chip.
+var _p_soft: PackedByteArray = PackedByteArray()
 var _p_next: int = 0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _ripple_t: float = -1.0
+## Time until the cleared board celebrates, or -1.
+var _win_wait: float = -1.0
 
 
 func _init(owner_view: SlipView, level: int = Quality.Level.HIGH) -> void:
@@ -133,6 +140,7 @@ func _ready() -> void:
 		_p_size.append(0.05)
 		_p_col.append(Color.WHITE)
 		_p_gravity.append(0.0)
+		_p_soft.append(0)
 	layout()
 
 
@@ -192,6 +200,7 @@ func _build_materials() -> void:
 	_mat_wood = shader_material(WOOD_SHADER)
 	_mat_wood.set_shader_parameter("use_custom", true)
 	_mat_frame = _mat_wood.duplicate()
+	_mat_wood.set_shader_parameter("rims", PackedColorArray([Color.WHITE, Tokens.c("gold"), Tokens.c("text"), Tokens.c("primary")]))
 	_mat_frame.set_shader_parameter("use_custom", false)
 	_mat_plain = painted(0.8)
 	_mat_felt = painted(1.0)
@@ -223,8 +232,8 @@ func _build_batches() -> void:
 	var puck_mesh: ArrayMesh = MeshKit.puck(PUCK_R, PUCK_H, detail)
 	_bars = MmBatch.new(bar_mesh, _mat_wood, cap, _root, "Bars")
 	_pucks = MmBatch.new(puck_mesh, _mat_wood, 40, _root, "Pucks")
-	_bar_outlines = MmBatch.new(MeshKit.unpainted(bar_mesh), _mat_outline, 12, _root, "BarOutlines")
-	_puck_outlines = MmBatch.new(MeshKit.unpainted(puck_mesh), _mat_outline, 12, _root, "PuckOutlines")
+	_bar_outlines = MmBatch.new(MeshKit.bar_band(_bar_box(1), detail), _mat_outline, 12, _root, "BarOutlines")
+	_puck_outlines = MmBatch.new(MeshKit.puck_band(PUCK_R, detail), _mat_outline, 12, _root, "PuckOutlines")
 	var dome: Mesh = MeshKit.dome(detail)
 	_eyes = MmBatch.new(dome, _mat_plain, cap * 2, _root, "Eyes")
 	_pupils = MmBatch.new(MeshKit.dome(maxi(detail, 1)), _mat_plain, cap * 2, _root, "Pupils")
@@ -237,6 +246,7 @@ func _build_batches() -> void:
 	_shadows = MmBatch.new(MeshKit.soft_plate(foot, 0.16, SHADOW_SPREAD, detail), _mat_shadow, cap, _root, "Shadows")
 	_tiles = MmBatch.new(MeshKit.rounded_plate(0.62, 0.14, 0.01), _mat_glow, 40, _root, "PathTiles")
 	_sparks = MmBatch.new(MeshKit.rounded_box(Vector3.ONE, 0.2, 1, 0.1), _mat_plain, MAX_PARTICLES, _root, "Sparks")
+	_puffs = MmBatch.new(MeshKit.puff(), _mat_glow, MAX_PARTICLES, _root, "Puffs")
 	_dents = MmBatch.new(MeshKit.dent(0.78, 0.15, detail), _mat_socket, 130, _board_root, "Dents")
 	_studs = MmBatch.new(MeshKit.chamfer_cylinder(0.11, 0.06, 0.02, 16), _mat_plain, 4, _board_root, "Studs")
 	_live = [_bars, _pucks, _bar_outlines, _puck_outlines, _eyes, _pupils, _noses, _chevrons, _arrows, _shadows, _tiles]
@@ -355,7 +365,11 @@ func layout() -> void:
 	_cx = (smin.x + smax.x) * 0.5
 	_cy = (smin.y + smax.y) * 0.5
 	_k = vw / _size
-	_cam.size = _size
+	# The picture runs past the board area to the screen edges, so leaving pieces are not cut off.
+	var bleed: float = Tokens.space(4)
+	_container.offset_left = -bleed
+	_container.offset_right = bleed
+	_cam.size = _size * (vw + bleed * 2.0) / vw
 	var basis: Basis = Basis(Vector3.RIGHT, -PITCH)
 	_cam_basis = basis
 	_cam.transform = Transform3D(basis, Vector3(_cx, 0, 0) + basis.y * _cy + basis.z * 40.0)
@@ -423,40 +437,65 @@ func cell_px() -> float:
 # --- effects ---------------------------------------------------------------
 
 func is_busy() -> bool:
-	return _ripple_t >= 0.0
+	return _ripple_t >= 0.0 or _win_wait >= 0.0
 
 
-func on_left(bar: SlipBar, path: Array[Vector2i]) -> void:
-	var edge: Vector2i = path[path.size() - 1] if not path.is_empty() else bar.head
+## Colour of dust off the frame and felt.
+func _dust() -> Color:
+	return LookPalette.frame().lerp(Color("#fff3dc"), 0.45)
+
+
+## A breath of dust where the piece was standing.
+func on_left(bar: SlipBar, _path: Array[Vector2i]) -> void:
+	if Tokens.reduce_motion:
+		return
 	var d: Vector2 = Vector2(SlipBar.DIRS[bar.dir])
-	var at: Vector3 = _cell_pos(Vector2(edge) + Vector2(0.5, 0.5) + d * 0.6, 0.15)
-	var n: int = 3 if Tokens.reduce_motion else 8
-	_burst(at, n, LookPalette.body(bar.dir, bar.spin), Vector3(d.x, 0.6, d.y), 2.2, 0.05, 0.45, 2.0)
+	var tail: Vector2 = Vector2(bar.head) + Vector2(0.5, 0.5) - d * (bar.length - 0.5)
+	_burst(_cell_pos(tail, 0.06), 3, _dust(), Vector3(-d.x, 0.3, -d.y), 1.0, 0.11, 0.35, 0.0, true)
 
 
-func on_bump(bar: SlipBar, _blocker: SlipBar) -> void:
+## The piece tips over the frame: dust from the rail and a few chips of its paint.
+## run is how far it slid, so long runs land with more weight.
+func _release(at: Vector3, dir: int, spin: bool, run: float) -> void:
+	var d: Vector2 = Vector2(SlipBar.DIRS[dir])
+	var weight: float = clampf(run / 6.0, 0.7, 1.4)
+	var ahead: Vector3 = Vector3(d.x, 0.7, d.y)
+	_burst(at, roundi(6.0 * weight), _dust(), ahead, 1.5 * weight, 0.13, 0.45, 0.4, true)
+	_burst(at, roundi(5.0 * weight), LookPalette.body(dir, spin), ahead, 2.4 * weight, 0.09, 0.5, 4.0)
+
+
+func on_contact(bar: SlipBar, _blocker: SlipBar) -> void:
+	if Tokens.reduce_motion or not Quality.bump_dust(quality):
+		return
 	var d: Vector2 = Vector2(SlipBar.DIRS[bar.dir])
-	var at: Vector3 = _cell_pos(Vector2(bar.head) + Vector2(0.5, 0.5) + d * 0.5, 0.2)
-	_burst(at, 0 if Tokens.reduce_motion else 4, Tokens.c("danger"), Vector3(0, 1, 0), 1.2, 0.035, 0.3, 3.0)
+	var reach: float = BarMotion.lunge(view.board.exit_path(bar).find(SlipDescribe.block_cell(view.board, view.board.bars.find(bar))))
+	var at: Vector3 = _cell_pos(Vector2(bar.head) + Vector2(0.5, 0.5) + d * (0.45 + reach), 0.24)
+	_burst(at, 5, _dust(), Vector3(-d.x * 0.4, 1.0, -d.y * 0.4), 1.1, 0.12, 0.4, 0.0, true)
 
 
+## The last piece leaves first, then the empty board celebrates.
 func on_win() -> void:
 	if Tokens.reduce_motion:
 		return
+	_win_wait = BarMotion.slide_time(false)
+
+
+## Paint chips and dust all around the cleared board.
+func _celebrate() -> void:
 	_ripple_t = 0.0
 	var b: SlipBoard = view.board
-	for k: int in 4:
-		_burst(_cell_pos(Vector2(b.w, b.h) * 0.5, 0.4), 10, BoardPalette.PIECES[k].lightened(LookPalette.LIFT), Vector3.UP, 5.0, 0.07, 1.0, 6.0)
-	# Sparkles along the frame.
-	var hw: float = b.w * 0.5 + FELT_PAD + RAIL * 0.5
-	var hd: float = b.h * 0.5 + FELT_PAD + RAIL * 0.5
-	for i: int in 10:
-		var t: float = float(i) / 10.0
-		var p: Vector3 = Vector3(lerpf(-hw, hw, t), RAIL_H, -hd if i % 2 == 0 else hd)
-		_burst(p, 1, Tokens.c("gold"), Vector3.UP, 1.0, 0.04, 0.8, 0.5)
+	var half: Vector2 = Vector2(b.w, b.h) * 0.5
+	var k: int = 0
+	for spot: Vector2 in [Vector2(-1, -1), Vector2(0, -1), Vector2(1, -1), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1), Vector2(-1, 1), Vector2(-1, 0)]:
+		var at: Vector3 = Vector3(spot.x * half.x, 0.3, spot.y * half.y)
+		var inward: Vector3 = Vector3(-spot.x * 0.5, 1.6, -spot.y * 0.5)
+		_burst(at, 5, BoardPalette.PIECES[k % 4].lightened(LookPalette.LIFT), inward, 4.4, 0.15, 0.9, 5.5)
+		_burst(at, 2, Color("#fff0c4"), inward, 1.2, 0.2, 0.7, 0.0, true)
+		k += 1
+	_burst(Vector3(0, 0.4, 0), 8, LookPalette.BRASS, Vector3.UP, 4.8, 0.13, 0.9, 5.5)
 
 
-func _burst(at: Vector3, count: int, col: Color, dir: Vector3, speed: float, sz: float, life: float, gravity: float) -> void:
+func _burst(at: Vector3, count: int, col: Color, dir: Vector3, speed: float, sz: float, life: float, gravity: float, soft: bool = false) -> void:
 	var n: int = int(round(count * Quality.particle_share(quality)))
 	for i: int in n:
 		var k: int = _p_next
@@ -469,6 +508,7 @@ func _burst(at: Vector3, count: int, col: Color, dir: Vector3, speed: float, sz:
 		_p_size[k] = sz * _rng.randf_range(0.7, 1.3)
 		_p_col[k] = col
 		_p_gravity[k] = gravity
+		_p_soft[k] = 1 if soft else 0
 
 
 func live_particles() -> int:
@@ -484,6 +524,10 @@ func live_particles() -> int:
 func tick(delta: float) -> void:
 	if _vp == null:
 		return
+	if _win_wait >= 0.0:
+		_win_wait -= delta
+		if _win_wait < 0.0:
+			_celebrate()
 	if _ripple_t >= 0.0:
 		_ripple_t += delta
 		if _ripple_t > 0.8:
@@ -513,10 +557,13 @@ func _fill() -> void:
 	var ripple: float = 0.0
 	if _ripple_t >= 0.0:
 		ripple = sin(_ripple_t / 0.8 * PI) * 0.03
+	var stopper: SlipBar = null
+	if v._preview != null and board.bars.has(v._preview):
+		var s_at: int = SlipDescribe.blocker(board, board.bars.find(v._preview))
+		stopper = board.bars[s_at] if s_at >= 0 else null
 	for k: int in board.bars.size():
 		var bar: SlipBar = board.bars[k]
 		var d: Vector2 = Vector2(SlipBar.DIRS[bar.dir])
-		var side: Vector2 = Vector2(-d.y, d.x)
 		var off: Vector2 = Vector2.ZERO
 		var along: float = 1.0
 		var squint: bool = false
@@ -525,15 +572,14 @@ func _fill() -> void:
 			var bt: float = float(e["t"])
 			off += d * BarMotion.bump_offset(bt, int(e["gap"]), reduce)
 			squint = true
-			along *= _squash(bt / BarMotion.BUMP, reduce)
-		var shaken: bool = false
+			along *= _squash(bt - BarMotion.CONTACT, reduce)
+		var block_glow: float = 0.0
 		if v._shaken.has(bar):
 			var e2: Dictionary = v._shaken[bar]
 			var st2: float = float(e2["t"])
-			off += side * BarMotion.shake(st2, reduce)
-			shaken = st2 < SlipView.SQUINT
-			squint = squint or shaken
-			along *= _squash(st2 / BarMotion.BUMP, reduce)
+			off += Vector2(SlipBar.DIRS[int(e2["dir"])]) * BarMotion.shake(st2, reduce)
+			block_glow = BarMotion.block_glow(st2, reduce)
+			squint = squint or (st2 >= 0.0 and st2 < SlipView.SQUINT)
 		var spin_a: float = 0.0
 		if v._spun.has(bar):
 			spin_a = BarMotion.spin_angle(float((v._spun[bar] as Dictionary)["t"]), reduce)
@@ -550,24 +596,33 @@ func _fill() -> void:
 		var blink: float = 0.0 if reduce else BarMotion.blink(v._time, bar.head.x * 7 + bar.head.y * 13 + k)
 		var xf: Transform3D = _body_xf(bar.head, bar.dir, bar.length, bar.spin, off, sc * along, sc * breathe, sc / sqrt(maxf(along, 0.01)), lift + ripple, -spin_a)
 		var col: Color = LookPalette.body(bar.dir, bar.spin)
-		_add_piece(bar.dir, bar.length, bar.spin, xf, col, blink, squint, aid, sc)
 		var outline: Color = Color(0, 0, 0, 0)
-		if shaken:
+		var width: float = OUTLINE
+		var rim: int = Rim.BLOCK
+		var lit: float = 0.0
+		if block_glow > 0.0:
 			outline = Tokens.c("danger")
+			width = OUTLINE * (0.4 + 0.9 * block_glow)
+			lit = block_glow
+		elif bar == stopper or (v.lost_blocker == bar and v._lost_t >= 0.0):
+			outline = Tokens.c("danger")
+			lit = 0.8
 		elif bar == v._hint:
-			outline = Color(Tokens.c("gold"), 1.0)
-			if not reduce:
-				outline = outline.lerp(Color.WHITE, 0.25 + 0.25 * sin(v._time * 5.0))
+			outline = Tokens.c("gold")
+			rim = Rim.HINT
+			lit = 0.8 if reduce else 0.6 + 0.4 * sin(v._time * 5.0)
 		elif bar == v._preview:
 			outline = Tokens.c("text")
-		elif v.lost_blocker == bar and v._lost_t >= 0.0:
-			outline = Tokens.c("danger")
 		elif focus_bar != null and focus_bar == bar:
 			outline = Tokens.c("primary")
+			rim = Rim.FOCUS
+			lit = 0.6
 		elif v._guide and bar == v.pointer_target():
-			outline = Color(Tokens.c("primary"), 1.0).lerp(Color.WHITE, 0.0 if reduce else 0.3 + 0.3 * sin(v._time * 4.0))
+			outline = Tokens.c("primary")
+			lit = 0.4 if reduce else 0.4 + 0.3 * sin(v._time * 4.0)
+		_add_piece(bar.dir, bar.length, bar.spin, xf, col, blink, squint, aid, sc, lit, rim)
 		if outline.a > 0.0:
-			_add_outline(bar.length, bar.spin, xf, outline)
+			_add_outline(bar.length, bar.spin, xf, outline, width)
 	if v._preview != null and board.bars.has(v._preview):
 		_add_path(v._preview)
 	if v._flash_t >= 0.0:
@@ -580,11 +635,11 @@ func _fill() -> void:
 		b2.commit()
 
 
-## Squash along the motion axis at the moment of contact, volume kept by the caller.
-static func _squash(u: float, reduce: bool) -> float:
-	if reduce or u <= 0.2 or u >= 0.55:
+## Squash along the motion axis just after contact, volume kept by the caller.
+static func _squash(since: float, reduce: bool) -> float:
+	if reduce or since <= 0.0 or since >= 0.12:
 		return 1.0
-	return 1.0 - 0.12 * sin((u - 0.2) / 0.35 * PI)
+	return 1.0 - 0.12 * sin(since / 0.12 * PI)
 
 
 ## Transform of a piece body. Mesh x runs along the piece, head at +x.
@@ -599,19 +654,23 @@ func _body_xf(head: Vector2i, dir: int, length: int, spin: bool, off: Vector2, s
 	return Transform3D(basis, _cell_pos(c, lift + h * 0.5 * s_up))
 
 
-func _add_piece(dir: int, length: int, spin: bool, xf: Transform3D, col: Color, blink: float, squint: bool, aid: bool, sc: float) -> void:
+func _add_piece(dir: int, length: int, spin: bool, xf: Transform3D, col: Color, blink: float, squint: bool, aid: bool, sc: float, lit: float = 0.0, rim: int = Rim.BLOCK, ghost: float = 0.0) -> void:
 	if sc <= 0.001:
 		return
 	var stretch: float = 0.0 if spin else (length - 1) * 0.5
-	(_pucks if spin else _bars).add(xf, col, Color(LookPalette.piece_grain(), 0.0, stretch, 0.0))
+	(_pucks if spin else _bars).add(xf, col, Color(LookPalette.piece_grain() * (1.0 - ghost), lit, stretch, rim))
 	var top: float = (PUCK_H if spin else PIECE_H) * 0.5
 	var hx: float = PUCK_FACE if spin else (length - 1) * 0.5
 	var ink: Color = BoardPalette.INK
+	var eye: Color = BoardPalette.EYE
+	if ghost > 0.0:
+		ink = ink.lerp(col, ghost)
+		eye = eye.lerp(col, ghost)
 	for s: float in [-1.0, 1.0]:
 		if squint:
 			_pupils.add(xf * Transform3D(Basis.from_scale(Vector3(0.025, 0.018, 0.08)), Vector3(hx - 0.06, top, 0.155 * s)), ink)
 			continue
-		_eyes.add(xf * _eye_xf(hx, top, s, 1.0 - 0.9 * blink), BoardPalette.EYE)
+		_eyes.add(xf * _eye_xf(hx, top, s, 1.0 - 0.9 * blink), eye)
 		if blink < 0.6:
 			_pupils.add(xf * _pupil_xf(hx, top, s), ink)
 	_noses.add(xf * _nose_xf(hx, top), ink)
@@ -619,9 +678,9 @@ func _add_piece(dir: int, length: int, spin: bool, xf: Transform3D, col: Color, 
 		_arrows.add(xf * Transform3D(Basis.IDENTITY, Vector3(0, top - 0.005, 0)), Color(ink, 1.0).lerp(col, 0.35))
 	else:
 		for i: int in range(1, length):
-			_chevrons.add(xf * Transform3D(Basis.IDENTITY, Vector3(hx - i, top - 0.005, 0)), _chevron_colour(col))
+			_chevrons.add(xf * Transform3D(Basis.IDENTITY, Vector3(hx - i, top - 0.005, 0)), ink.lerp(col, 0.18))
 	if aid:
-		var mark_col: Color = BoardPalette.INK.lerp(col, 0.25)
+		var mark_col: Color = ink.lerp(col, 0.25)
 		if spin:
 			_marks[dir].add(xf * Transform3D(Basis.from_scale(Vector3(0.9, 1.0, 0.9)), Vector3(-0.15, top - 0.005, 0.0)), mark_col)
 		else:
@@ -632,11 +691,12 @@ func _add_piece(dir: int, length: int, spin: bool, xf: Transform3D, col: Color, 
 	var height: float = foot.y - (PUCK_H if spin else PIECE_H) * 0.5
 	var fade: float = clampf(1.0 - height * 2.5, 0.2, 1.0)
 	var sh: Basis = Basis(Vector3.UP, YAW[dir]) * Basis.from_scale(Vector3(sc, 1.0, sc))
-	_shadows.add(Transform3D(sh, Vector3(foot.x + 0.02, 0.006, foot.z + 0.05)), Color(1, 1, 1, fade), Color(0.0, 1.0 if spin else 0.0, stretch, 0.0))
+	_shadows.add(Transform3D(sh, Vector3(foot.x + 0.02, 0.006, foot.z + 0.05)), Color(1, 1, 1, fade * (1.0 - ghost)), Color(0.0, 1.0 if spin else 0.0, stretch, 0.0))
 
 
-func _add_outline(length: int, spin: bool, xf: Transform3D, col: Color) -> void:
-	(_puck_outlines if spin else _bar_outlines).add(xf, col, Color(0.0, OUTLINE, 0.0 if spin else (length - 1) * 0.5, 0.0))
+func _add_outline(length: int, spin: bool, xf: Transform3D, col: Color, width: float = OUTLINE) -> void:
+	var top: float = (PUCK_H if spin else PIECE_H) * 0.5
+	(_puck_outlines if spin else _bar_outlines).add(xf.translated_local(Vector3(0, top - 0.04, 0)), col, Color(0.0, width, 0.0 if spin else (length - 1) * 0.5, 0.0))
 
 
 func _add_path(bar: SlipBar) -> void:
@@ -650,9 +710,6 @@ func _add_path(bar: SlipBar) -> void:
 	for c: Vector2i in board.exit_path(bar):
 		var p: Vector3 = _cell_pos(Vector2(c) + Vector2(0.5, 0.5), 0.004)
 		if c == block:
-			var other: SlipBar = board.bars[board.bar_at(c)]
-			var oxf: Transform3D = _body_xf(other.head, other.dir, other.length, other.spin, Vector2.ZERO, 1.0, 1.0, 1.0, 0.0, 0.0)
-			_add_outline(other.length, other.spin, oxf, bad)
 			_marks[3].add(Transform3D(Basis.from_scale(Vector3(3.5, 2.0, 3.5)), p + Vector3(0, PIECE_H + 0.02, 0)), bad)
 			return
 		_tiles.add(Transform3D(Basis.IDENTITY, p), Color(ok if clear else bad, 0.55 + pulse))
@@ -670,8 +727,14 @@ func _add_leaving(e: Dictionary, reduce: bool, aid: bool) -> void:
 	var length: int = int(e["length"])
 	var spin: bool = bool(e["spin"])
 	var head: Vector2i = e["head"]
-	var travel: float = float(e["travel"]) + (0.0 if reduce else 1.4)
-	var dist: float = BarMotion.slide_offset(t, travel, reduce)
+	if reduce:
+		var gone: float = 1.0 - BarMotion.slide_alpha(t, true)
+		var still: Transform3D = _body_xf(head, dir, length, spin, Vector2.ZERO, 1.0, 1.0, 1.0, 0.0, 0.0)
+		_add_piece(dir, length, spin, still, LookPalette.body(dir, spin).lerp(LookPalette.socket(view.world), gone), 0.0, false, aid, 1.0, 0.0, Rim.BLOCK, gone)
+		return
+	var run: float = float(e["travel"])
+	var travel: float = run + 0.4
+	var dist: float = BarMotion.slide_offset(t, travel, false)
 	var d: Vector2 = Vector2(SlipBar.DIRS[dir])
 	var board: SlipBoard = view.board
 	var tail: Vector2 = Vector2(head) - d * (length - 1)
@@ -679,25 +742,27 @@ func _add_leaving(e: Dictionary, reduce: bool, aid: bool) -> void:
 	var room: float = [cpos.y, board.w - cpos.x, board.h - cpos.y, cpos.x][dir]
 	var half_len: float = 0.5 if spin else length * 0.5
 	var front_over: float = dist + half_len - room - FELT_PAD
-	var lift: float = 0.0 if reduce else (RAIL_H + 0.02) * clampf(front_over / 0.35, 0.0, 1.0)
+	var lift: float = (RAIL_H + 0.02) * clampf(front_over / 0.35, 0.0, 1.0)
 	var over: float = maxf(dist - room - FELT_PAD - RAIL, 0.0)
 	var drop: float = 0.0
 	var tilt: float = 0.0
-	if not reduce and over > 0.0:
-		drop = -over * over * 2.2
-		tilt = clampf(over * 1.6, 0.0, 1.4)
+	if over > 0.0:
+		drop = -over * over * 0.6
+		tilt = clampf(over * 0.8, 0.0, 1.1)
 		if not bool(e.get("knock", false)):
 			e["knock"] = true
 			Sfx.play("knock")
-	var fade: float = BarMotion.slide_alpha(t, reduce)
-	var sc: float = fade if reduce else clampf(fade * 1.5, 0.0, 1.0)
-	var st: float = BarMotion.slide_stretch(t, reduce)
-	var xf: Transform3D = _body_xf(head, dir, length, spin, d * dist, st * sc, sc, sc / sqrt(maxf(st, 0.01)), lift + drop, 0.0, tilt)
+			_release(_cell_pos(cpos + d * (room + FELT_PAD + RAIL * 0.5), RAIL_TOP), dir, spin, run)
+	var sc: float = clampf(BarMotion.slide_alpha(t, false, run) * 1.5, 0.0, 1.0)
+	var st: float = BarMotion.slide_stretch(t, false)
+	var xf: Transform3D = _body_xf(head, dir, length, spin, d * dist, st * sc, sc * BarMotion.punch(t, false), sc / sqrt(maxf(st, 0.01)), lift + drop, 0.0, tilt)
 	_add_piece(dir, length, spin, xf, LookPalette.body(dir, spin), 0.0, false, aid, sc)
 
 
 func _step_particles(delta: float) -> void:
 	_sparks.begin()
+	_puffs.begin()
+	var facing: Basis = _cam_basis * Basis(Vector3.RIGHT, PI * 0.5)
 	for i: int in MAX_PARTICLES:
 		if _p_life[i] < 0.0:
 			continue
@@ -710,10 +775,16 @@ func _step_particles(delta: float) -> void:
 		_p_vel[i] = vel
 		_p_pos[i] += vel * delta
 		var u: float = _p_life[i] / _p_max[i]
+		if _p_soft[i] == 1:
+			_p_vel[i] = vel * (1.0 - minf(delta * 4.0, 0.5))
+			var wide: float = _p_size[i] * (0.7 + 1.5 * u)
+			_puffs.add(Transform3D(facing * Basis.from_scale(Vector3.ONE * wide), _p_pos[i]), Color(_p_col[i], 0.6 * (1.0 - u) * (1.0 - u)))
+			continue
 		var s: float = _p_size[i] * (1.0 - u * u)
 		var rot: Basis = Basis(Vector3(0.3, 1.0, 0.2).normalized(), _p_life[i] * 7.0 + i)
 		_sparks.add(Transform3D(rot * Basis.from_scale(Vector3(s, s * 0.5, s)), _p_pos[i]), _p_col[i])
 	_sparks.commit()
+	_puffs.commit()
 
 
 func _draw_overlay() -> void:
@@ -740,7 +811,8 @@ func material_count() -> int:
 	return seen.size()
 
 
-## Custom data of a piece: x grain, z half the extra length of a bar.
+## Custom data of a piece: x grain, y light on its top edge, z half the extra length of a bar,
+## w the Rim colour of that light.
 const WOOD_SHADER: String = """
 shader_type spatial;
 render_mode diffuse_lambert, specular_schlick_ggx;
@@ -748,12 +820,16 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float grain = 0.0;
 uniform bool use_custom = true;
+uniform vec3 rims[4] : source_color;
 varying float grain_amount;
+varying flat vec4 rim_light;
 
 void vertex() {
 	grain_amount = grain;
+	rim_light = vec4(0.0);
 	if (use_custom) {
 		grain_amount = INSTANCE_CUSTOM.x;
+		rim_light = vec4(rims[int(INSTANCE_CUSTOM.w + 0.5)], INSTANCE_CUSTOM.y);
 		float pull = sign(VERTEX.x) * INSTANCE_CUSTOM.z;
 		VERTEX.x += pull;
 		UV.x += pull;
@@ -765,27 +841,25 @@ void fragment() {
 	float g = sin(wave * 34.0 + sin(UV.x * 0.9) * 1.5) * 0.5 + 0.5;
 	g = smoothstep(0.55, 1.0, g) * (0.6 + 0.4 * sin(UV.x * 5.0 + wave * 9.0));
 	vec3 base = COLOR.rgb * tint.rgb;
-	ALBEDO = base * (1.0 - grain_amount * g);
+	float lit = rim_light.a * max(COLOR.a, 0.2);
+	ALBEDO = mix(base * (1.0 - grain_amount * g), rim_light.rgb, lit);
 	ROUGHNESS = 0.86;
 	SPECULAR = 0.25;
 }
 """
 
-## Shell behind a piece. Custom data: y width in cells, z as above.
+## Ring around a piece just below its top. Custom data: y width in cells, z as above.
 const OUTLINE_SHADER: String = """
 shader_type spatial;
-render_mode unshaded, cull_front;
-varying flat vec3 line;
+render_mode unshaded, cull_disabled;
 
 void vertex() {
-	line = COLOR.rgb;
 	VERTEX.x += sign(VERTEX.x) * INSTANCE_CUSTOM.z;
-	VERTEX.xz += normalize(NORMAL.xz + vec2(0.00001)) * INSTANCE_CUSTOM.y;
-	VERTEX.y += 0.02;
+	VERTEX.xz += NORMAL.xz * INSTANCE_CUSTOM.y * UV.x;
 }
 
 void fragment() {
-	ALBEDO = line;
+	ALBEDO = COLOR.rgb;
 }
 """
 
