@@ -12,3 +12,5 @@ extends Resource
 @export var hints: int = 1
 @export var refunds: int = 1
 @export var seed: int = 1
+## Marked Hard on the map and in the title.
+@export var hard: bool = false

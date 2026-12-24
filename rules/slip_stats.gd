@@ -2,7 +2,7 @@ class_name SlipStats
 extends RefCounted
 ## Local play counters for the stats sheet, trophies and looks. Nothing leaves the phone.
 
-const KEYS: Array[String] = ["slid", "bumps", "spins", "wins", "clean", "nohint", "best_combo", "big_clean"]
+const KEYS: Array[String] = ["slid", "bumps", "spins", "wins", "clean", "nohint", "best_combo", "big_clean", "flow", "best_flow"]
 
 
 static func fresh() -> Dictionary:
@@ -16,6 +16,8 @@ static func normalised(d: Dictionary) -> Dictionary:
 	var out: Dictionary = fresh()
 	for k: String in KEYS:
 		out[k] = int(d.get(k, 0))
+	# Before 1.4 only the best run inside one board was kept.
+	out["best_flow"] = maxi(int(out["best_flow"]), int(out["best_combo"]))
 	var dirs: Variant = d.get("dirs", [])
 	if dirs is Array and (dirs as Array).size() == 4:
 		out["dirs"] = [int(dirs[0]), int(dirs[1]), int(dirs[2]), int(dirs[3])]
@@ -38,6 +40,14 @@ static func slide(d: Dictionary, dir: int) -> Dictionary:
 static func combo(d: Dictionary, run: int) -> Dictionary:
 	var out: Dictionary = normalised(d)
 	out["best_combo"] = maxi(int(out["best_combo"]), run)
+	return out
+
+
+## The no-bump run goes on from board to board until a bump ends it.
+static func flow(d: Dictionary, bumped: bool) -> Dictionary:
+	var out: Dictionary = normalised(d)
+	out["flow"] = 0 if bumped else int(out["flow"]) + 1
+	out["best_flow"] = maxi(int(out["best_flow"]), int(out["flow"]))
 	return out
 
 

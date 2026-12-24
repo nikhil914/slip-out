@@ -5,6 +5,8 @@ extends RefCounted
 
 const HINT: int = -1
 const HEAL: int = -2
+## Raised when a board recipe changes, so a run saved on the old board is not replayed on the new one.
+const RECIPE: int = 2
 
 var key: String = ""
 var actions: Array[int] = []
@@ -41,7 +43,13 @@ static func replay(board: SlipBoard, list: Array[int]) -> SlipBoard:
 
 
 func to_dict() -> Dictionary:
-	return {"key": key, "actions": actions.duplicate()}
+	return {"key": key, "actions": actions.duplicate(), "recipe": RECIPE}
+
+
+## False for a weekend daily begun before 1.4, when its board was built smaller.
+static func fits(d: Dictionary) -> bool:
+	var run_key: String = str(d.get("key", ""))
+	return int(d.get("recipe", 1)) >= 2 or not run_key.begins_with("D") or not SlipDaily.is_weekend(run_key.substr(1))
 
 
 static func from_dict(d: Dictionary) -> SlipRun:

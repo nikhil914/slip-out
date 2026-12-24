@@ -25,6 +25,10 @@ var world: int = 0
 var lost_blocker: SlipBar = null
 
 var _start_hints: int = 0
+var _can_heal: bool = true
+## With "Tap twice to slide" on, the first tap picks a piece and shows its path.
+var _tap_twice: bool = false
+var _picked: SlipBar = null
 var _total: int = 1
 var _time: float = 0.0
 var _pop_t: float = 0.0
@@ -82,6 +86,7 @@ var _tool_parts: Dictionary = {}
 func setup(level: SlipLevel, attempts: int, world_index: int, index: int, saved: Array[int]) -> void:
 	board = SlipGenerator.generate(level, attempts)
 	_start_hints = board.hints
+	_can_heal = board.refunds > 0
 	_total = maxi(board.bars.size(), 1)
 	world = world_index
 	level_index = index
@@ -94,6 +99,7 @@ func setup(level: SlipLevel, attempts: int, world_index: int, index: int, saved:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tap_twice = bool(Save.get_value("tap_twice", false))
 	_clock = EffectsClock.new(Tokens.reduce_motion, int(Save.get_value("shake", 2)))
 	var box: VBoxContainer = Ui.vbox(Tokens.space(2))
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -128,7 +134,7 @@ func _ready() -> void:
 	_refresh()
 	if level_index == 0 and actions.is_empty():
 		_guide = true
-		_show_tip("tap", Strings.TIP_TAP)
+		_show_tip("tap", Strings.TIP_TAP_TWICE if _tap_twice else Strings.TIP_TAP)
 	elif level_index == 1 and actions.is_empty():
 		_show_tip("hold", Strings.TIP_HOLD)
 	if Tokens.reduce_motion:
@@ -138,7 +144,7 @@ func _ready() -> void:
 func _hud() -> HBoxContainer:
 	var row: HBoxContainer = Ui.hbox(Tokens.space(2))
 	_hearts = Control.new()
-	_hearts.custom_minimum_size = Vector2(Tokens.dp(34) * 3, Tokens.dp(38))
+	_hearts.custom_minimum_size = Vector2(Tokens.dp(34) * maxi(3, board.hearts), Tokens.dp(38))
 	_hearts.focus_mode = Control.FOCUS_NONE
 	_hearts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hearts.draw.connect(_draw_hearts)
@@ -191,6 +197,7 @@ func _tools() -> HBoxContainer:
 	_glow_box.set_expand_margin_all(Tokens.dp(3))
 	_glow_box.anti_aliasing = true
 	_heal_btn.draw.connect(_draw_heal_glow)
+	_heal_btn.visible = _can_heal
 	var left_handed: bool = bool(Save.get_value("left_handed", false))
 	var gap: Control = Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -378,20 +385,38 @@ func _on_board_input(event: InputEvent) -> void:
 			_press = board.bars[i] if i >= 0 else null
 			_press_t = 0.0
 			_press_at = mb.position
+			if _tap_twice:
+				_preview = null
 		else:
 			if _press != null and _preview == null:
-				var i2: int = board.bars.find(_press)
+				var bar: SlipBar = _press
 				_press = null
-				if i2 >= 0:
-					_tap(i2)
+				_release(bar)
 			else:
 				_press = null
+				_picked = null
 				if _preview_left < 0.0:
 					_preview = null
 		_canvas.accept_event()
 	elif event is InputEventMouseMotion and _press != null and _preview == null:
 		if (event as InputEventMouseMotion).position.distance_to(_press_at) > stage.cell_px() * DRAG_CANCEL:
 			_press = null
+
+
+func _release(bar: SlipBar) -> void:
+	var i: int = board.bars.find(bar)
+	if i < 0:
+		return
+	if _tap_twice and bar != _picked:
+		_picked = bar
+		_start_preview(bar)
+		return
+	_picked = null
+	_tap(i)
+	# A round piece that turned stays picked, so each further tap turns it once.
+	if _tap_twice and bar.spin and board.bars.has(bar):
+		_picked = bar
+		_preview = bar
 
 
 func _piece_at(p: Vector2) -> int:
@@ -563,7 +588,7 @@ func _on_heal() -> void:
 	if board.state != SlipBoard.State.PLAYING:
 		return
 	if not board.use_refund():
-		_show_tip("", Strings.HEAL_NONE)
+		_show_tip("", Strings.HEAL_NONE if _can_heal else Strings.HEAL_ENDLESS)
 		return
 	actions.append(SlipRun.HEAL)
 	acted.emit(actions)
@@ -603,7 +628,12 @@ func _finish() -> void:
 	for a: int in actions:
 		if a >= 0:
 			taps += 1
-	finished.emit(won, board.stars(), {"bumps": board.bumps, "hints": _start_hints - board.hints, "taps": taps, "cells": board.w * board.h})
+	finished.emit(won, board.stars(), {"hearts": board.hearts, "bumps": board.bumps, "hints": _start_hints - board.hints, "taps": taps, "cells": board.w * board.h})
+
+
+## A short line over the board, such as the extra heart after two losses.
+func say_note(text: String) -> void:
+	_show_tip("", text)
 
 
 ## After three losses on a level: a kind line pointing at the Hint button, once.
@@ -627,7 +657,7 @@ func _draw_hint_glow() -> void:
 func _refresh() -> void:
 	_left.text = Strings.LEFT % board.bars.size()
 	_pill.queue_redraw()
-	_hearts.accessibility_name = Strings.HEARTS % board.hearts
+	_hearts.accessibility_name = Strings.HEARTS % [board.hearts, maxi(3, board.hearts)]
 	_hint_count.text = str(board.hints)
 	_heal_count.text = str(board.refunds)
 	_hint_btn.accessibility_name = Strings.HINT_LABEL % board.hints

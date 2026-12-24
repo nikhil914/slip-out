@@ -72,7 +72,7 @@ func test_bars_stay_inside_and_do_not_overlap() -> void:
 
 func test_shipped_levels_fill_well() -> void:
 	var set: SlipLevelSet = load("res://data/levels.tres")
-	assert_eq(set.levels.size(), 30)
+	assert_eq(set.levels.size(), 150)
 	for l: SlipLevel in set.levels:
 		var b: SlipBoard = SlipGenerator.generate(l, set.attempts_per_cell)
 		var cells: int = 0
@@ -80,3 +80,27 @@ func test_shipped_levels_fill_well() -> void:
 			cells += bar.length
 		assert_gt(float(cells) / float(l.width * l.height), 0.45, "seed %d" % l.seed)
 		assert_true(_solve(b))
+
+
+func test_first_thirty_levels_keep_their_boards() -> void:
+	var set: SlipLevelSet = load("res://data/levels.tres")
+	for i: int in 30:
+		assert_eq(set.levels[i].seed, 7001 + i * 131)
+	assert_eq(SlipGenerator.generate(set.levels[0], 40).bars.size(), 18)
+	assert_eq(SlipGenerator.generate(set.levels[29], 40).bars.size(), 60)
+
+
+func test_later_worlds_start_easy_and_end_hard() -> void:
+	var set: SlipLevelSet = load("res://data/levels.tres")
+	var seeds: Dictionary = {}
+	for i: int in set.levels.size():
+		seeds[set.levels[i].seed] = true
+		if i < 30:
+			continue
+		assert_eq(set.levels[i].hard, SlipWorlds.is_last_in_world(i, set.levels.size()), "level %d" % (i + 1))
+	assert_eq(seeds.size(), set.levels.size())
+	for w: int in [5, 14, 24]:
+		var first: float = SlipScore.free_share(set.levels[SlipWorlds.first(w)], 40)
+		var last: float = SlipScore.free_share(set.levels[SlipWorlds.last(w, 150)], 40)
+		assert_gt(first, last + 0.08, "world %d" % w)
+	assert_eq(SlipWorlds.count(set.levels.size()), Strings.WORLDS.size())

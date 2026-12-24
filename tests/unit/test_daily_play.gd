@@ -63,19 +63,32 @@ func test_first_win_says_what_is_next() -> void:
 	await wait_process_frames(2)
 	var text: String = _sheet_text()
 	assert_string_contains(text, Strings.FIRST_WIN_NEXT[0])
-	assert_string_contains(text, Strings.BEST % 9)
 
 
-func test_new_best_is_called_out() -> void:
+func test_new_no_bump_run_is_called_out() -> void:
 	Save.data["stars"] = {"0": 2}
-	Save.data["best"] = {"L0": {"taps": 12, "clean": false}}
+	Save.data["stats"] = {"flow": 10, "best_flow": 10}
 	await _boot()
 	main.start_game(0)
 	await wait_process_frames(2)
-	main.call("_on_finished", true, 3, {"bumps": 0, "hints": 0, "taps": 10, "cells": 30})
+	var v: SlipView = _view()
+	v.call("_tap", v.board.free_bar())
+	main.call("_on_finished", true, 3, {"bumps": 0, "hints": 0, "cells": 30})
 	await wait_process_frames(2)
-	assert_string_contains(_sheet_text(), Strings.NEW_BEST % 10)
-	assert_eq(int((Save.get_value("best", {})["L0"] as Dictionary)["taps"]), 10)
+	assert_string_contains(_sheet_text(), Strings.FLOW_NEW % 11)
+
+
+func test_trophy_earned_while_playing_is_told() -> void:
+	Save.data["stars"] = {"0": 2}
+	Save.data["stats"] = {"slid": 99}
+	await _boot()
+	main.start_game(0)
+	await wait_process_frames(2)
+	var v: SlipView = _view()
+	v.call("_tap", v.board.free_bar())
+	main.call("_on_finished", true, 3, {"bumps": 0, "hints": 0, "cells": 30})
+	await wait_process_frames(2)
+	assert_string_contains(_sheet_text(), Strings.NEW_TROPHY % (Strings.TROPHIES["slide100"] as Array)[0])
 
 
 func test_daily_after_a_missed_day_uses_a_freeze() -> void:
@@ -97,13 +110,12 @@ func test_daily_after_a_missed_day_uses_a_freeze() -> void:
 func test_practice_trays_leave_the_streak_alone() -> void:
 	Save.data["stars"] = {"0": 3}
 	await _boot()
-	var day: String = Engage.past_days()[0]
+	var day: String = "2026-11-03"
 	main.start_practice(day)
 	await wait_process_frames(2)
 	assert_not_null(_view())
 	main.call("_on_finished", true, 3, {"bumps": 0, "hints": 0})
 	assert_eq(int(SlipStreak.migrate(Save.get_value("daily", {}))["days"]), 0)
-	assert_eq(Engage.past_days().size(), 7)
 
 
 func test_daily_share_has_no_spoilers_or_links() -> void:
@@ -173,6 +185,122 @@ func test_three_losses_offer_the_hint_once() -> void:
 	main.start_game(1)
 	await wait_process_frames(3)
 	assert_ne((_view().get("_tip_label") as Label).text, Strings.TIP_STUCK)
+
+
+func test_two_losses_give_one_heart_more_until_the_clear() -> void:
+	Save.data["stars"] = {"0": 3}
+	await _boot()
+	for k: int in 2:
+		main.start_game(1)
+		await wait_process_frames(1)
+		assert_eq(_view().board.hearts, 3)
+		main.call("_on_finished", false, 0, {"bumps": 3, "hints": 0})
+	main.start_game(1)
+	await wait_process_frames(3)
+	assert_eq(_view().board.hearts, 4)
+	assert_eq((_view().get("_tip_label") as Label).text, Strings.TIP_EXTRA_HEART)
+	main.call("_on_finished", true, 3, {"bumps": 0, "hints": 0})
+	main.start_game(1)
+	await wait_process_frames(1)
+	assert_eq(_view().board.hearts, 3)
+
+
+func test_calendar_opens_and_a_caught_up_day_leaves_the_streak() -> void:
+	Save.data["stars"] = {"0": 3}
+	await _boot()
+	main.show_calendar()
+	await wait_process_frames(2)
+	var today: String = SlipDaily.today_key()
+	var month: String = SlipCalendar.month_of(today)
+	assert_eq(main.find_children("*", "CalendarDay", true, false).size(), SlipCalendar.days_in(month))
+	main.show_calendar(SlipCalendar.previous_month(month))
+	await wait_process_frames(2)
+	assert_eq(main.find_children("*", "CalendarDay", true, false).size(), SlipCalendar.days_in(SlipCalendar.previous_month(month)))
+	var day: String = SlipCalendar.day_key(month, 1)
+	main.start_catch_up(day)
+	await wait_process_frames(2)
+	main.call("_on_finished", true, 2, {"bumps": 1, "hints": 0})
+	var d: Dictionary = Engage.daily()
+	assert_eq(SlipCalendar.stars_on(d, day), 2)
+	assert_eq(int(d["days"]), 0)
+	assert_eq(int(d["streak"]), 0)
+
+
+func test_endless_goes_on_and_keeps_the_level_in_progress() -> void:
+	for i: int in 5:
+		Save.data["stars"][str(i)] = 3
+	Save.data["run"] = {"key": "L5", "actions": [0]}
+	await _boot()
+	assert_false(Engage.endless_open())
+	Save.data["stars"]["5"] = 1
+	assert_true(Engage.endless_open())
+	main.start_endless()
+	await wait_process_frames(2)
+	var first: String = str(Engage.endless()["key"])
+	var v: SlipView = _view()
+	assert_false((v.get("_heal_btn") as Button).visible)
+	v.call("_tap", v.board.free_bar())
+	var left: int = v.board.bars.size()
+	assert_eq(str(Save.run()["key"]), "L5")
+	main.show_home()
+	await wait_process_frames(2)
+	main.start_endless()
+	await wait_process_frames(2)
+	assert_eq(str(Engage.endless()["key"]), first)
+	assert_eq(_view().board.bars.size(), left)
+	main.call("_on_finished", true, 2, {"bumps": 1, "hints": 0, "hearts": 2})
+	await wait_process_frames(2)
+	assert_string_contains(_sheet_text(), Strings.ENDLESS_CLEAR % 1)
+	main.start_endless()
+	await wait_process_frames(2)
+	assert_eq(_view().board.hearts, 2)
+	main.call("_on_finished", false, 0, {"bumps": 2, "hints": 0, "hearts": 0})
+	await wait_process_frames(2)
+	assert_string_contains(_sheet_text(), Strings.ENDLESS_SCORE % 1)
+	assert_string_contains(_sheet_text(), Strings.ENDLESS_NEW_BEST % 1)
+	assert_eq(str(Engage.endless()["key"]), "")
+	assert_eq(str(Save.run()["key"]), "L5")
+
+
+func _click(view: SlipView, bar: SlipBar) -> void:
+	for down: bool in [true, false]:
+		var e: InputEventMouseButton = InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = view.stage.piece_rect(bar).get_center()
+		view.call("_on_board_input", e)
+
+
+func test_tap_twice_picks_first_and_slides_second() -> void:
+	Save.data["stars"] = {"0": 3}
+	Save.data["tap_twice"] = true
+	Save.data["graphics"] = Quality.SETTING_SIMPLE
+	await _boot()
+	main.start_game(0)
+	await wait_process_frames(3)
+	var v: SlipView = _view()
+	var total: int = v.board.bars.size()
+	var bar: SlipBar = v.board.bars[v.board.free_bar()]
+	_click(v, bar)
+	assert_eq(v.board.bars.size(), total)
+	assert_eq(v.get("_preview"), bar)
+	var blocked: SlipBar = null
+	for b: SlipBar in v.board.bars:
+		if not v.board.is_free(b):
+			blocked = b
+	_click(v, blocked)
+	assert_eq(v.board.hearts, 3)
+	_click(v, bar)
+	assert_eq(v.board.bars.size(), total)
+	_click(v, bar)
+	assert_eq(v.board.bars.size(), total - 1)
+
+
+func test_weekend_run_from_before_1_4_starts_over() -> void:
+	assert_false(SlipRun.fits({"key": "D2026-12-26", "actions": [0]}))
+	assert_true(SlipRun.fits({"key": "D2026-12-25", "actions": [0]}))
+	assert_true(SlipRun.fits({"key": "L4", "actions": [0]}))
+	assert_true(SlipRun.fits(SlipRun.new("D2026-12-26").to_dict()))
 
 
 func test_a_1_1_save_loads_with_nothing_lost() -> void:

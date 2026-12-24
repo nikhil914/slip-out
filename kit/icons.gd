@@ -52,6 +52,8 @@ static func draw(ci: CanvasItem, what: String, r: Rect2, col: Color) -> void:
 	match what:
 		"back":
 			ci.draw_polyline(PackedVector2Array([c + Vector2(s * 0.15, -s * 0.32), c + Vector2(-s * 0.18, 0), c + Vector2(s * 0.15, s * 0.32)]), col, w, true)
+		"next":
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-s * 0.15, -s * 0.32), c + Vector2(s * 0.18, 0), c + Vector2(-s * 0.15, s * 0.32)]), col, w, true)
 		"help":
 			ci.draw_arc(c, s * 0.44, 0, TAU, 32, col, w * 0.8, true)
 			ci.draw_arc(c + Vector2(0, -s * 0.1), s * 0.14, PI * 1.05, PI * 2.35, 12, col, w * 0.8, true)

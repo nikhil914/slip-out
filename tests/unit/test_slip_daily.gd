@@ -60,3 +60,14 @@ func test_live_streak_shows_zero_after_a_missed_day() -> void:
 	assert_eq(SlipDaily.live_streak("2026-12-16", 3, "2026-12-17"), 3)
 	assert_eq(SlipDaily.live_streak("2026-12-15", 3, "2026-12-17"), 0)
 	assert_eq(SlipDaily.live_streak("", 0, "2026-12-17"), 0)
+
+
+func test_weekends_get_a_bigger_tray() -> void:
+	assert_eq(SlipDaily.weekday("2026-12-21"), 0)
+	assert_eq(SlipDaily.weekday("2026-12-27"), 6)
+	assert_false(SlipDaily.is_weekend("2026-12-25"))
+	assert_true(SlipDaily.is_weekend("2026-12-26"))
+	for day: String in ["2026-12-26", "2026-12-27", "2027-01-02"]:
+		var l: SlipLevel = SlipDaily.level_for(day)
+		assert_gte(l.width * l.height, 99, day)
+	assert_lte(SlipDaily.level_for("2026-12-25").width, 8)

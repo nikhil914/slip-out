@@ -16,6 +16,8 @@ var _watch: QualityWatch
 var _overlay: Label
 var _overlay_t: float = 0.0
 var _version_taps: int = 0
+## Trophies, looks and the no-bump run when the board on screen started.
+var _snap: Dictionary = {}
 
 
 func level_count() -> int:
@@ -26,7 +28,11 @@ func level_name(level: int) -> String:
 	return Strings.LEVEL_NUMBER % (level + 1)
 
 
-## Game control for a level key ("L4" or "D2026-12-17") with saved actions replayed.
+func is_hard(_index: int) -> bool:
+	return false
+
+
+## Game control for a board key (see Engage.finish) with saved actions replayed.
 ## It has signals finished(won: bool, stars: int, info: Dictionary) and acted(actions: Array[int]).
 func make_game(_game_key: String, _actions: Array[int]) -> Control:
 	return Control.new()
@@ -189,6 +195,8 @@ func go_back() -> void:
 func show_home() -> void:
 	_set_screen("home")
 	var extras: bool = Engage.extras_open()
+	# With all four cards the logo gives way, so the buttons below still fit a 16:9 screen.
+	var full: bool = extras and Engage.endless_open()
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var box: VBoxContainer = Ui.vbox(Tokens.space(2))
@@ -203,9 +211,9 @@ func show_home() -> void:
 		box.add_child(Ui.label(Strings.WELCOME, "title", "primary"))
 		_away = 0
 	var logo: Control = help_picture(-1)
-	logo.custom_minimum_size = Vector2(0, Tokens.dp(100 if extras else 130))
+	logo.custom_minimum_size = Vector2(0, Tokens.dp(60 if full else (100 if extras else 130)))
 	box.add_child(logo)
-	box.add_child(Ui.label(Strings.APP, "display", "text"))
+	box.add_child(Ui.label(Strings.APP, "headline" if full else "display", "text"))
 	if not extras:
 		box.add_child(Ui.label(Strings.TAGLINE, "body", "text_muted"))
 	box.add_child(Ui.spacer(Tokens.dp(4)))
@@ -213,9 +221,14 @@ func show_home() -> void:
 	var cont: Button = _continue_card(stars)
 	box.add_child(cont)
 	if extras:
-		box.add_child(_daily_card())
+		box.add_child(_daily_row())
 		box.add_child(_goals_card())
-	var row: HBoxContainer = Ui.hbox(Tokens.space(2))
+		if full:
+			box.add_child(_endless_card())
+	# Wraps, so large text never makes the page wider than the screen.
+	var row: HFlowContainer = HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", Tokens.space(2))
+	row.add_theme_constant_override("v_separation", Tokens.space(2))
 	var lv: Button = Ui.button(Strings.LEVELS, func() -> void: show_levels(), true)
 	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(lv)
@@ -278,10 +291,42 @@ func _continue_card(stars: PackedInt32Array) -> Button:
 			return _card("play", Strings.CONTINUE, sub, true, func() -> void: start_game(lvl, true))
 	var cur: int = SlipProgress.current(stars)
 	if cur < 0:
-		return _card("map", Strings.LEVELS, Strings.ALL_CLEAR, true, func() -> void: show_levels())
+		return _card("map", Strings.LEVELS, Strings.ALL_CLEAR % level_count(), true, func() -> void: show_levels())
 	var title: String = Strings.PLAY if Save.total_stars() == 0 else Strings.CONTINUE
 	var sub2: String = Strings.CONTINUE_LEVEL % [cur + 1, Strings.WORLDS[SlipWorlds.of(cur) % Strings.WORLDS.size()]]
 	return _card("play", title, sub2, true, func() -> void: start_game(cur))
+
+
+## The daily card with the month calendar beside it.
+func _daily_row() -> HBoxContainer:
+	var row: HBoxContainer = Ui.hbox(Tokens.space(2))
+	var card: Button = _daily_card()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(card)
+	var cal: Button = Icon.button("calendar", Strings.CALENDAR, func() -> void: show_calendar(), false)
+	cal.custom_minimum_size = Vector2(Tokens.dp(64), Tokens.dp(76))
+	row.add_child(cal)
+	return row
+
+
+func _endless_card() -> Button:
+	var d: Dictionary = Engage.endless()
+	var k: Dictionary = SlipEndless.parse(str(d["key"]))
+	var sub: String = Strings.ENDLESS_SUB
+	if not k.is_empty():
+		sub = Strings.ENDLESS_SUB_RUN % [int(k["board"]) + 1, _endless_hearts(d), int(d["best"])]
+	elif int(d["best"]) > 0:
+		sub = Strings.ENDLESS_SUB_BEST % int(d["best"])
+	return _card("retry", Strings.ENDLESS, sub, false, start_endless)
+
+
+## Hearts left on the endless board being played.
+func _endless_hearts(d: Dictionary) -> int:
+	var run: SlipRun = SlipRun.from_dict(d)
+	var level: SlipLevel = SlipEndless.level_for(run.key)
+	if run.actions.is_empty():
+		return level.hearts
+	return SlipRun.replay(SlipGenerator.generate(level, 40), run.actions).hearts
 
 
 func _daily_card() -> Button:
@@ -289,16 +334,17 @@ func _daily_card() -> Button:
 	var d: Dictionary = Engage.daily()
 	var streak: int = SlipStreak.live(d, today)
 	var done: Dictionary = d.get("stars", {})
-	var sub: String = Strings.DAILY_STREAK % [streak, int(d["best"]), int(d["freezes"])]
+	var sub: String = Strings.DAILY_STREAK % [streak, int(d["freezes"])]
 	if done.has(today):
 		sub = Strings.DAILY_DONE_STREAK % [int(done[today]), streak]
 	elif SlipStreak.pending_freezes(d, today) > 0:
-		sub = "%s %s" % [sub, Strings.FREEZE_WILL]
+		sub = Strings.FREEZE_WILL
 	var run: Dictionary = Save.run()
 	var resume: bool = str(run.get("key", "")) == "D" + today
-	var b: Button = _card("calendar", Strings.DAILY, sub, false, func() -> void:
+	var title: String = Strings.WEEKEND if SlipDaily.is_weekend(today) else Strings.DAILY
+	var b: Button = _card("flame", title, sub, false, func() -> void:
 		if done.has(today):
-			show_past()
+			show_calendar()
 		else:
 			start_daily(resume))
 	return b
@@ -354,26 +400,75 @@ func show_goals() -> void:
 	(first if first != null else ok).grab_focus.call_deferred(true)
 
 
-func show_past() -> void:
-	var sheet: Sheet = _open_sheet()
-	sheet.content.add_child(Ui.label(Strings.PAST, "headline", "text"))
-	sheet.content.add_child(Ui.label(Strings.PAST_SUB, "label", "text_muted"))
-	var done: Dictionary = Engage.daily().get("stars", {})
+## This month or the last one, one button per day.
+func show_calendar(month: String = "") -> void:
 	var today: String = SlipDaily.today_key()
-	var first: Button = null
-	if done.has(today):
-		first = Ui.button(Strings.PRACTICE_TITLE % today, func() -> void: start_practice(today), true)
-		sheet.content.add_child(first)
-	for day: String in Engage.past_days():
-		var state: String = Strings.PAST_DONE % int(done[day]) if done.has(day) else Strings.PAST_NEW
-		var key: String = day
-		var b: Button = Ui.button(Strings.PAST_ROW % [day, state], func() -> void: start_practice(key), true)
-		sheet.content.add_child(b)
-		if first == null:
-			first = b
+	var now: String = SlipCalendar.month_of(today)
+	var shown: String = month if month != "" else now
+	var d: Dictionary = Engage.daily()
+	var title: String = Strings.MONTH_TITLE % [Strings.MONTHS[int(shown.substr(5, 2)) - 1], int(shown.substr(0, 4))]
+	var sheet: Sheet = _open_sheet()
+	var head: HBoxContainer = Ui.hbox(Tokens.space(1))
+	var back: Button = Icon.button("back", Strings.MONTH_BACK, func() -> void: show_calendar(SlipCalendar.previous_month(now)))
+	var next: Button = Icon.button("next", Strings.MONTH_NEXT, func() -> void: show_calendar(now))
+	# Kept in place but empty when there is no month that way, so the title stays centred.
+	for pair: Array in [[back, shown == now], [next, shown != now]]:
+		if not pair[1]:
+			(pair[0] as Button).disabled = true
+			(pair[0] as Button).focus_mode = Control.FOCUS_NONE
+			(pair[0] as Button).modulate.a = 0.0
+	head.add_child(back)
+	var title_l: Label = Ui.label(title, "title", "text")
+	title_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title_l)
+	head.add_child(next)
+	sheet.content.add_child(head)
+	var count: String = Strings.CALENDAR_COUNT % [SlipCalendar.filled(d, shown), SlipCalendar.days_in(shown)]
+	if SlipCalendar.is_complete(d, shown):
+		count = Strings.CALENDAR_FULL % Strings.MONTHS[int(shown.substr(5, 2)) - 1]
+	sheet.content.add_child(Ui.label(count, "title", "primary"))
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 7
+	grid.add_theme_constant_override("h_separation", 0)
+	grid.add_theme_constant_override("v_separation", int(Tokens.dp(2)))
+	for name_: String in Strings.WEEKDAYS:
+		var wl: Label = Ui.label(name_, "caption", "text_muted")
+		wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(wl)
+	for blank: int in SlipDaily.weekday(shown + "-01"):
+		grid.add_child(Ui.spacer(0))
+	for n: int in range(1, SlipCalendar.days_in(shown) + 1):
+		grid.add_child(_day_button(d, SlipCalendar.day_key(shown, n), n, today))
+	sheet.content.add_child(grid)
+	sheet.content.add_child(Ui.label(Strings.CALENDAR_HELP, "caption", "text_muted"))
 	var ok: Button = Ui.button(Strings.BACK, _close_sheet)
 	sheet.content.add_child(ok)
-	first.grab_focus.call_deferred(true)
+	ok.grab_focus.call_deferred(true)
+
+
+func _day_button(d: Dictionary, day: String, n: int, today: String) -> CalendarDay:
+	var b: CalendarDay = CalendarDay.new()
+	b.day = n
+	b.stars = SlipCalendar.stars_on(d, day)
+	if b.stars > 0:
+		b.kind = CalendarDay.Kind.CLEARED
+	elif day == today:
+		b.kind = CalendarDay.Kind.TODAY
+	elif SlipDaily.day_number(day) < SlipDaily.day_number(today):
+		b.kind = CalendarDay.Kind.MISSED
+	b.accessibility_name = b.describe(day)
+	b.pressed.connect(func() -> void:
+		if b.kind == CalendarDay.Kind.AHEAD:
+			Sfx.play("soft")
+			return
+		Sfx.play("tap")
+		if b.kind == CalendarDay.Kind.TODAY:
+			start_daily(str(Save.run().get("key", "")) == "D" + today)
+		elif SlipCalendar.can_catch_up(d, day, today):
+			start_catch_up(day)
+		else:
+			start_practice(day))
+	return b
 
 
 func show_looks() -> void:
@@ -423,7 +518,7 @@ func show_trophies() -> void:
 	sheet.content.add_child(Ui.label(Strings.STATS_TITLE, "title", "text", HORIZONTAL_ALIGNMENT_LEFT))
 	var st: Dictionary = Engage.stats()
 	var d: Dictionary = Engage.daily()
-	var vals: Dictionary = SlipAchievements.values(st, Engage.stars(), d)
+	var vals: Dictionary = SlipAchievements.values(st, Engage.stars(), d, int(Engage.endless()["best"]))
 	var fav: int = SlipStats.favourite(st)
 	var nums: Array[String] = [
 		str(int(d["days"])),
@@ -435,7 +530,8 @@ func show_trophies() -> void:
 		str(int(st["slid"])),
 		str(int(st["clean"])),
 		str(int(st["spins"])),
-		str(int(st["best_combo"])),
+		str(int(st["best_flow"])),
+		str(int(Engage.endless()["best"])),
 		Strings.DIR_NAMES[fav] if fav >= 0 else Strings.STAT_NONE,
 	]
 	for i: int in Strings.STAT_ROWS.size():
@@ -494,6 +590,7 @@ func show_levels(focus_level: int = -1) -> void:
 			var node: MapNode = MapNode.new()
 			node.number = i + 1
 			node.stars = stars[i]
+			node.hard = is_hard(i)
 			if not SlipProgress.is_open(i, stars):
 				node.kind = MapNode.Kind.LOCKED
 			elif i == cur:
@@ -577,6 +674,7 @@ func show_settings() -> void:
 	list.add_child(_choice(Strings.S_GRAPHICS, "graphics", Strings.S_GRAPHICS_LEVELS))
 	list.add_child(_choice(Strings.S_SHAKE, "shake", Strings.S_SHAKES))
 	list.add_child(_toggle(Strings.S_AID, "aid", false))
+	list.add_child(_toggle(Strings.S_TWICE, "tap_twice", false))
 	list.add_child(_toggle(Strings.S_LEFT, "left_handed", false))
 	var tips: Button = _row_button(Strings.S_TIPS, "")
 	tips.pressed.connect(func() -> void:
@@ -778,20 +876,43 @@ func start_practice(day: String) -> void:
 	_start("P" + day, false)
 
 
+## Plays a missed day of this month. It fills the calendar and leaves the streak alone.
+func start_catch_up(day: String) -> void:
+	_start("C" + day, str(Save.run().get("key", "")) == "C" + day)
+
+
+## Goes on with the endless run, or begins one.
+func start_endless() -> void:
+	var d: Dictionary = Engage.endless()
+	if str(d["key"]) == "":
+		d = SlipEndless.begin(d, randi() % 1000000007)
+		Save.set_value("endless", d)
+	_start(str(d["key"]), true)
+
+
 func _start(key: String, resume: bool) -> void:
 	_set_screen("game")
 	_key = key
+	_snap = Engage.snapshot()
 	var actions: Array[int] = []
 	var run: Dictionary = Save.run()
-	if resume and str(run.get("key", "")) == key:
+	if key.begins_with("E"):
+		run = Engage.endless()
+	if resume and str(run.get("key", "")) == key and SlipRun.fits(run):
 		actions = SlipRun.from_dict(run).actions
 	var title: String = Strings.DAILY_TITLE % key.substr(1)
 	if key.begins_with("P"):
 		title = Strings.PRACTICE_TITLE % key.substr(1)
+	elif key.begins_with("C"):
+		title = Strings.CATCH_UP_TITLE % key.substr(1)
+	elif key.begins_with("E"):
+		title = Strings.ENDLESS_TITLE % (int(SlipEndless.parse(key).get("board", 0)) + 1)
 	if key.begins_with("L"):
 		_level = int(key.substr(1))
 		Save.put("last_level", _level)
 		title = Strings.LEVEL_TITLE % [Strings.WORLDS[SlipWorlds.of(_level) % Strings.WORLDS.size()], _level + 1]
+		if is_hard(_level):
+			title = Strings.HARD_TITLE % title
 	var box: VBoxContainer = Ui.vbox(Tokens.space(1))
 	box.add_child(_top_bar(title, _leave_game, "", true))
 	_game = make_game(key, actions)
@@ -805,9 +926,17 @@ func _start(key: String, resume: bool) -> void:
 	_root.add_child(box)
 	if Engage.take_hint_offer(key) and _game.has_method("offer_hint"):
 		_game.call_deferred("offer_hint")
+	elif actions.is_empty() and Engage.extra_heart(key) and _game.has_method("say_note"):
+		_game.call_deferred("say_note", Strings.TIP_EXTRA_HEART)
 
 
 func _on_acted(actions: Array[int]) -> void:
+	# Endless keeps its own place, so a level or daily in progress is not lost.
+	if _key.begins_with("E"):
+		var d: Dictionary = Engage.endless()
+		d["actions"] = actions.duplicate()
+		Save.set_value("endless", d)
+		return
 	var run: SlipRun = SlipRun.new(_key)
 	run.actions = actions.duplicate()
 	Save.set_run(run.to_dict())
@@ -821,17 +950,22 @@ func _leave_game() -> void:
 
 
 func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
+	if _key.begins_with("E"):
+		_on_endless_finished(won, stars, info)
+		return
 	Save.put("run", {})
 	var daily: bool = _key.begins_with("D")
 	var practice: bool = _key.begins_with("P")
 	var before: PackedInt32Array = Save.star_list(level_count())
 	var first_win: bool = won and not Engage.extras_open()
-	var snap: Dictionary = Engage.snapshot()
+	var endless_was_open: bool = Engage.endless_open()
 	var world_done: String = ""
 	var share: String = ""
 	var freeze_used: int = 0
 	if won and practice:
 		pass
+	elif won and _key.begins_with("C"):
+		Engage.finish_catch_up(_key.substr(1), stars)
 	elif won and not daily:
 		Save.set_stars(_level, stars)
 		var after: PackedInt32Array = Save.star_list(level_count())
@@ -841,7 +975,7 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 	elif won:
 		share = _finish_daily(stars, info)
 		freeze_used = int(Engage.daily().get("used", 0))
-	var extra: Dictionary = Engage.finish(_key, won, stars, info, snap)
+	var extra: Dictionary = Engage.finish(_key, won, stars, info, _snap)
 	Save.flush()
 	Engage.apply_look()
 	Sfx.play("win" if won else "lose")
@@ -864,11 +998,7 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 		row.reveal.call_deferred(stars, 0.32 if not Tokens.reduce_motion else 0.15)
 		sheet.tapped.connect(func() -> void: row.skip())
 		sheet.content.add_child(Ui.label(_stats(info), "body", "text_muted"))
-		if int(extra["best"]) > 0:
-			var best: String = (Strings.NEW_BEST if bool(extra["new_best"]) else Strings.BEST) % int(extra["best"])
-			if bool(extra["clean"]):
-				best = Strings.BEST_CLEAN % best
-			sheet.content.add_child(Ui.label(best, "label", "primary" if bool(extra["new_best"]) else "text_muted"))
+		_add_flow(sheet, extra)
 		if world_done != "":
 			sheet.content.add_child(Ui.label(world_done, "title", "primary"))
 		if freeze_used > 0:
@@ -876,6 +1006,8 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 		if first_win:
 			for line: String in Strings.FIRST_WIN_NEXT:
 				sheet.content.add_child(Ui.label(line, "label", "primary"))
+		if not endless_was_open and Engage.endless_open():
+			sheet.content.add_child(Ui.label(Strings.ENDLESS_OPEN, "label", "primary"))
 	else:
 		sheet.content.add_child(Ui.label(Strings.LOSS_CAUSE, "body", "text_muted"))
 	for line2: String in _news(extra):
@@ -918,6 +1050,56 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 	if has_next and stars > 0 and before[_level + 1] == 0 and not SlipProgress.is_open(_level + 1, before):
 		get_tree().create_timer(1.3).timeout.connect(func() -> void: Sfx.play("unlock"))
 	(focus if focus != null else map).grab_focus.call_deferred(true)
+
+
+## The no-bump run that goes on from board to board.
+func _add_flow(sheet: Sheet, extra: Dictionary) -> void:
+	if int(extra["flow"]) <= 0:
+		return
+	var fresh: bool = bool(extra["new_flow"])
+	var text: String = Strings.FLOW_NEW % int(extra["flow"]) if fresh else Strings.FLOW % [int(extra["flow"]), int(extra["best_flow"])]
+	sheet.content.add_child(Ui.label(text, "label", "primary" if fresh else "text_muted"))
+
+
+func _on_endless_finished(won: bool, stars: int, info: Dictionary) -> void:
+	var d: Dictionary = Engage.endless()
+	var done: int = SlipEndless.cleared(d) + (1 if won else 0)
+	d = SlipEndless.won(d, int(info.get("hearts", 1))) if won else SlipEndless.lost(d)
+	Save.put("endless", d)
+	var extra: Dictionary = Engage.finish(_key, won, stars, info, _snap)
+	Save.flush()
+	Engage.apply_look()
+	Sfx.play("win" if won else "lose")
+	Sfx.haptic("success" if won else "error")
+	if won:
+		Sfx.duck(1.2)
+	var sheet: Sheet = _open_sheet()
+	sheet.dismissable = false
+	sheet.set_meta("results", true)
+	var head: String = Strings.ENDLESS_CLEAR % done if won else Strings.ENDLESS_OVER
+	sheet.content.add_child(Ui.label(head, "headline", "success" if won else "danger"))
+	if won:
+		var hearts: int = int(SlipEndless.parse(str(d["key"]))["hearts"])
+		sheet.content.add_child(Ui.label(Strings.ENDLESS_HEARTS % hearts, "title", "text"))
+		if hearts > int(info.get("hearts", 1)):
+			sheet.content.add_child(Ui.label(Strings.ENDLESS_HEART, "label", "success"))
+		_add_flow(sheet, extra)
+	else:
+		sheet.content.add_child(Ui.label(Strings.ENDLESS_SCORE % done, "title", "text"))
+	var best: int = int(d["best"])
+	var fresh: bool = done > int(d["mark"])
+	sheet.content.add_child(Ui.label((Strings.ENDLESS_NEW_BEST if fresh else Strings.ENDLESS_BEST) % best, "label", "primary" if fresh else "text_muted"))
+	for line: String in _news(extra):
+		sheet.content.add_child(Ui.label(line, "label", "text"))
+	sheet.content.add_child(Ui.label(Strings.ENDLESS_RULE, "caption", "text_muted"))
+	var go: Button = Ui.button(Strings.ENDLESS_NEXT if won else Strings.ENDLESS_AGAIN, func() -> void:
+		_close_sheet()
+		start_endless())
+	sheet.content.add_child(go)
+	sheet.content.add_child(Ui.button(Strings.ENDLESS_STOP if won else Strings.BACK, func() -> void:
+		_close_sheet()
+		_leave_game(), true))
+	go.grab_focus.call_deferred(true)
 
 
 func _finish_daily(stars: int, info: Dictionary) -> String:
