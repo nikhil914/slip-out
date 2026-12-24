@@ -25,6 +25,8 @@ func _init(mesh: Mesh, material: Material, cap: int, parent: Node3D, label: Stri
 	node.multimesh = mm
 	node.material_override = material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Shaders stretch instances, and the board always fits the camera, so culling has nothing to do.
+	node.custom_aabb = AABB(Vector3(-40, -40, -40), Vector3(80, 80, 80))
 	parent.add_child(node)
 	_buf.resize(capacity * STRIDE)
 
@@ -33,7 +35,7 @@ func begin() -> void:
 	count = 0
 
 
-func add(t: Transform3D, col: Color, custom: float = 0.0) -> void:
+func add(t: Transform3D, col: Color, custom: Color = Color(0, 0, 0, 0)) -> void:
 	if count >= capacity:
 		return
 	var i: int = count * STRIDE
@@ -54,10 +56,10 @@ func add(t: Transform3D, col: Color, custom: float = 0.0) -> void:
 	_buf[i + 13] = col.g
 	_buf[i + 14] = col.b
 	_buf[i + 15] = col.a
-	_buf[i + 16] = custom
-	_buf[i + 17] = 0.0
-	_buf[i + 18] = 0.0
-	_buf[i + 19] = 0.0
+	_buf[i + 16] = custom.r
+	_buf[i + 17] = custom.g
+	_buf[i + 18] = custom.b
+	_buf[i + 19] = custom.a
 	count += 1
 
 

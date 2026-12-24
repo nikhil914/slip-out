@@ -2,6 +2,7 @@ class_name Hero3D
 extends SubViewportContainer
 ## Home screen logo: three wooden blocks sliding off a small tray in a loop.
 ## Its own small SubViewport, drawn only while visible; still with reduce motion.
+## Tray, pieces and materials are the ones of the live board.
 
 const LOOP: float = 3.6
 const YAW: Array[float] = [PI * 0.5, 0.0, -PI * 0.5, PI]
@@ -17,7 +18,7 @@ const H: int = 3
 var _t: float = 0.0
 var _vp: SubViewport
 var _pieces: Array[MeshInstance3D] = []
-var _mat: StandardMaterial3D
+var _shades: Array[MeshInstance3D] = []
 
 
 static func make(px: Vector2) -> Hero3D:
@@ -43,52 +44,68 @@ func _ready() -> void:
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color.WHITE
-	env.ambient_light_energy = 0.24
+	env.ambient_light_energy = 0.5
 	var we: WorldEnvironment = WorldEnvironment.new()
 	we.environment = env
 	root.add_child(we)
 	var sun: DirectionalLight3D = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
 	sun.light_color = Color("#fff0d8")
-	sun.light_energy = 0.56
+	sun.light_energy = 0.95
 	root.add_child(sun)
 	var cam: Camera3D = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.keep_aspect = Camera3D.KEEP_HEIGHT
-	cam.size = 4.6
+	cam.size = 4.3
 	var b: Basis = Basis(Vector3.RIGHT, deg_to_rad(-55.0))
 	cam.transform = Transform3D(b, b.z * 30.0 + Vector3(0, 0.0, 0))
 	cam.current = true
 	root.add_child(cam)
-	_mat = StandardMaterial3D.new()
-	_mat.vertex_color_use_as_albedo = true
-	_mat.roughness = 0.65
-	_mat.rim_enabled = true
-	_mat.rim = 0.25
-	var frame_mat: StandardMaterial3D = _mat.duplicate()
-	frame_mat.vertex_color_use_as_albedo = false
-	frame_mat.albedo_color = LookPalette.frame()
-	var felt_mat: StandardMaterial3D = frame_mat.duplicate()
+	var wood: ShaderMaterial = SlipStage3D.shader_material(SlipStage3D.WOOD_SHADER)
+	wood.set_shader_parameter("use_custom", false)
+	var plain: StandardMaterial3D = StandardMaterial3D.new()
+	plain.vertex_color_use_as_albedo = true
+	plain.roughness = 0.9
+	var felt_mat: StandardMaterial3D = plain.duplicate()
 	felt_mat.albedo_color = LookPalette.felt(0)
-	var base: MeshInstance3D = MeshInstance3D.new()
-	base.mesh = MeshKit.rounded_box(Vector3(W + 0.8, 0.25, H + 0.8), 0.14, 2, 0.35)
-	base.position = Vector3(0, -0.15, 0)
-	base.material_override = frame_mat
-	root.add_child(base)
-	var felt: MeshInstance3D = MeshInstance3D.new()
-	felt.mesh = MeshKit.rounded_box(Vector3(W + 0.2, 0.06, H + 0.2), 0.08, 1, 0.0)
-	felt.position = Vector3(0, -0.01, 0)
-	felt.material_override = felt_mat
-	root.add_child(felt)
+	var dent_mat: StandardMaterial3D = plain.duplicate()
+	dent_mat.albedo_color = LookPalette.socket(0)
+	var shade: ShaderMaterial = SlipStage3D.shader_material(SlipStage3D.SHADOW_SHADER)
+	var pad: float = SlipStage3D.FELT_PAD * 2.0
+	_add(root, MeshKit.tray(W + pad, H + pad, SlipStage3D.RAIL, SlipStage3D.RAIL_TOP, -0.04 - SlipStage3D.BASE_H, 0), _tinted(wood, LookPalette.frame(), LookPalette.grain() * 1.4))
+	_add(root, MeshKit.bed(W + pad, H + pad), felt_mat)
+	for x: int in W:
+		for z: int in H:
+			_add(root, MeshKit.dent(0.78, 0.15, 0), dent_mat).position = Vector3(x + 0.5 - W * 0.5, 0.002, z + 0.5 - H * 0.5)
 	for p: Array in PIECES:
-		var m: MeshInstance3D = MeshInstance3D.new()
-		m.mesh = MeshKit.rounded_box(Vector3(int(p[2]) - 0.14, 0.3, 0.86), 0.1, 2, 0.3)
-		var mat: StandardMaterial3D = _mat.duplicate()
-		mat.albedo_color = LookPalette.body(int(p[1]), false)
-		m.material_override = mat
-		root.add_child(m)
+		var dir: int = int(p[1])
+		var length: int = int(p[2])
+		var m: MeshInstance3D = _add(root, SlipStage3D._bar_mesh(length), _tinted(wood, LookPalette.body(dir, false), LookPalette.grain()))
+		m.add_child(_part(SlipStage3D.face_mesh(length, dir), plain))
 		_pieces.append(m)
+		var foot: Vector2 = Vector2(length - SlipStage3D.GAP, 1.0 - SlipStage3D.GAP) * 0.5
+		_shades.append(_add(root, MeshKit.soft_plate(foot, 0.16, SlipStage3D.SHADOW_SPREAD, 0), shade))
 	_place()
+
+
+static func _tinted(wood: ShaderMaterial, col: Color, grain: float) -> ShaderMaterial:
+	var m: ShaderMaterial = wood.duplicate()
+	m.set_shader_parameter("tint", col)
+	m.set_shader_parameter("grain", grain)
+	return m
+
+
+static func _part(mesh: Mesh, mat: Material) -> MeshInstance3D:
+	var m: MeshInstance3D = MeshInstance3D.new()
+	m.mesh = mesh
+	m.material_override = mat
+	return m
+
+
+static func _add(root: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
+	var m: MeshInstance3D = _part(mesh, mat)
+	root.add_child(m)
+	return m
 
 
 func _process(delta: float) -> void:
@@ -123,4 +140,8 @@ func _place() -> void:
 		var tail: Vector2 = Vector2(head) - d * (length - 1)
 		var c: Vector2 = (Vector2(head) + tail) * 0.5 + Vector2(0.5, 0.5) + d * dist
 		var basis: Basis = Basis(Vector3.UP, YAW[dir]) * Basis.from_scale(Vector3.ONE * maxf(sc, 0.001))
-		_pieces[i].transform = Transform3D(basis, Vector3(c.x - W * 0.5, 0.15 + drop, c.y - H * 0.5))
+		var at: Vector2 = c - Vector2(W, H) * 0.5
+		_pieces[i].transform = Transform3D(basis, Vector3(at.x, 0.15 + drop, at.y))
+		var on_felt: bool = absf(at.x) < W * 0.5 + 0.1 and absf(at.y) < H * 0.5 + 0.1
+		_shades[i].visible = on_felt and sc > 0.05
+		_shades[i].transform = Transform3D(basis, Vector3(at.x + 0.02, 0.006, at.y + 0.05))

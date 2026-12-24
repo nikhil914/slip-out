@@ -25,10 +25,6 @@ static func is_auto() -> bool:
 	return int(Save.get_value("graphics", 0)) == SETTING_AUTO
 
 
-static func shadows(level: int) -> bool:
-	return level == Level.HIGH
-
-
 static func msaa(level: int) -> bool:
 	return level <= Level.BALANCED
 

@@ -10,15 +10,19 @@ const PIECE_H: float = 0.3
 const GAP: float = 0.14
 const PUCK_R: float = 0.38
 const PUCK_H: float = 0.24
+## The face of a round piece sits back a little, so the arrowhead stays on its flat top.
+const PUCK_FACE: float = -0.045
 const FELT_PAD: float = 0.1
 const RAIL: float = 0.35
 const RAIL_H: float = 0.28
+const RAIL_TOP: float = RAIL_H - 0.04
+const SHADOW_SPREAD: float = 0.17
 const BASE_PAD: float = 0.45
 const BASE_H: float = 0.22
 const TAP_PLANE: float = 0.22
 const YAW: Array[float] = [PI * 0.5, 0.0, -PI * 0.5, PI]
 const MAX_PARTICLES: int = 64
-const OUTLINE_KINDS: int = 4
+const OUTLINE: float = 0.055
 
 var quality: int = Quality.Level.HIGH
 ## Camera shake from the effects clock: x, y in board units, z roll in radians.
@@ -48,12 +52,14 @@ var _mat_frame: ShaderMaterial
 var _mat_plain: StandardMaterial3D
 var _mat_felt: StandardMaterial3D
 var _mat_socket: StandardMaterial3D
-var _mat_outline: StandardMaterial3D
+var _mat_outline: ShaderMaterial
 var _mat_glow: StandardMaterial3D
-var _mat_shadow: StandardMaterial3D
+var _mat_shadow: ShaderMaterial
 
-var _bodies: Array[MmBatch] = []
-var _outlines: Array[MmBatch] = []
+var _bars: MmBatch
+var _pucks: MmBatch
+var _bar_outlines: MmBatch
+var _puck_outlines: MmBatch
 var _eyes: MmBatch
 var _pupils: MmBatch
 var _noses: MmBatch
@@ -64,6 +70,8 @@ var _shadows: MmBatch
 var _tiles: MmBatch
 var _sparks: MmBatch
 var _dents: MmBatch
+## Batches refilled every frame.
+var _live: Array[MmBatch] = []
 var _studs: MmBatch
 
 var _p_pos: PackedVector3Array = PackedVector3Array()
@@ -137,7 +145,7 @@ func _build_env() -> void:
 	_env.background_color = Tokens.c("bg")
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_env.ambient_light_color = Color("#d9dde8")
-	_ambient = 0.22 if not Tokens.dark else 0.26
+	_ambient = 0.5
 	_env.ambient_light_energy = _ambient
 	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	_env.glow_enabled = false
@@ -153,26 +161,17 @@ func _build_env() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.rotation_degrees = Vector3(-50.0, -35.0, 0.0)
 	_sun.light_color = Color("#fff0d8")
-	_sun_energy = 0.55 if not Tokens.dark else 0.58
+	_sun_energy = 0.95
 	_sun.light_energy = _sun_energy
-	_sun.shadow_enabled = Quality.shadows(quality)
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.shadow_opacity = 0.7
-	_sun.shadow_blur = 1.5
-	_sun.shadow_bias = 0.03
 	_root.add_child(_sun)
 	_board_root = Node3D.new()
 	_root.add_child(_board_root)
 
 
 func _build_materials() -> void:
-	var sh: Shader = Shader.new()
-	sh.code = WOOD_SHADER
-	_mat_wood = ShaderMaterial.new()
-	_mat_wood.shader = sh
+	_mat_wood = shader_material(WOOD_SHADER)
 	_mat_wood.set_shader_parameter("use_custom", true)
-	_mat_frame = ShaderMaterial.new()
-	_mat_frame.shader = sh
+	_mat_frame = _mat_wood.duplicate()
 	_mat_frame.set_shader_parameter("use_custom", false)
 	_mat_plain = StandardMaterial3D.new()
 	_mat_plain.vertex_color_use_as_albedo = true
@@ -182,55 +181,94 @@ func _build_materials() -> void:
 	_mat_plain.rim = 0.15
 	_mat_plain.rim_tint = 0.5
 	_mat_felt = StandardMaterial3D.new()
+	_mat_felt.vertex_color_use_as_albedo = true
 	_mat_felt.roughness = 1.0
 	_mat_felt.metallic_specular = 0.15
 	_mat_socket = _mat_felt.duplicate()
-	_mat_socket.vertex_color_use_as_albedo = true
-	_mat_outline = StandardMaterial3D.new()
-	_mat_outline.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_outline.vertex_color_use_as_albedo = true
-	_mat_outline.cull_mode = BaseMaterial3D.CULL_FRONT
+	_mat_outline = shader_material(OUTLINE_SHADER)
 	_mat_glow = StandardMaterial3D.new()
 	_mat_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_glow.vertex_color_use_as_albedo = true
 	_mat_glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_mat_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_mat_shadow = StandardMaterial3D.new()
-	_mat_shadow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_shadow.vertex_color_use_as_albedo = true
-	_mat_shadow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_shadow.albedo_texture = MeshKit.blob_texture()
-	_mat_shadow.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_mat_shadow = shader_material(SHADOW_SHADER)
+	_mat_shadow.set_shader_parameter("round_radius", PUCK_R)
+
+
+static func shader_material(code: String) -> ShaderMaterial:
+	var sh: Shader = Shader.new()
+	sh.code = code
+	var m: ShaderMaterial = ShaderMaterial.new()
+	m.shader = sh
+	return m
 
 
 func _build_batches() -> void:
 	var cap: int = 160
-	for length: int in [1, 2, 3]:
-		_bodies.append(MmBatch.new(_bar_mesh(length), _mat_wood, cap, _root, "Bars%d" % length))
-	_bodies.append(MmBatch.new(_puck_mesh(), _mat_wood, 40, _root, "Pucks"))
-	for k: int in OUTLINE_KINDS:
-		var m: Mesh = _puck_mesh() if k == 3 else _bar_mesh(k + 1)
-		_outlines.append(MmBatch.new(m, _mat_outline, 12, _root, "Outline%d" % k))
-	_eyes = MmBatch.new(MeshKit.ball(), _mat_plain, cap * 2, _root, "Eyes")
-	_pupils = MmBatch.new(MeshKit.ball(), _mat_plain, cap * 2, _root, "Pupils")
+	var detail: int = clampi(quality, 0, 2)
+	# One unit-long bar serves every length: the shaders pull its two halves apart.
+	var bar_mesh: ArrayMesh = MeshKit.bar(_bar_box(1), detail)
+	var puck_mesh: ArrayMesh = MeshKit.puck(PUCK_R, PUCK_H, detail)
+	_bars = MmBatch.new(bar_mesh, _mat_wood, cap, _root, "Bars")
+	_pucks = MmBatch.new(puck_mesh, _mat_wood, 40, _root, "Pucks")
+	_bar_outlines = MmBatch.new(MeshKit.unpainted(bar_mesh), _mat_outline, 12, _root, "BarOutlines")
+	_puck_outlines = MmBatch.new(MeshKit.unpainted(puck_mesh), _mat_outline, 12, _root, "PuckOutlines")
+	var dome: Mesh = MeshKit.dome(detail)
+	_eyes = MmBatch.new(dome, _mat_plain, cap * 2, _root, "Eyes")
+	_pupils = MmBatch.new(MeshKit.dome(maxi(detail, 1)), _mat_plain, cap * 2, _root, "Pupils")
 	_noses = MmBatch.new(MeshKit.nose(), _mat_plain, cap, _root, "Noses")
 	_chevrons = MmBatch.new(MeshKit.chevron(), _mat_plain, cap * 2, _root, "Chevrons")
 	_arrows = MmBatch.new(MeshKit.turn_arrow(), _mat_plain, 40, _root, "Arrows")
 	for d: int in 4:
 		_marks.append(MmBatch.new(MeshKit.mark(d), _mat_plain, cap * 4, _root, "Marks%d" % d))
-	_shadows = MmBatch.new(MeshKit.flat_quad(), _mat_shadow, cap, _root, "Shadows")
+	var foot: Vector2 = Vector2.ONE * (1.0 - GAP) * 0.5
+	_shadows = MmBatch.new(MeshKit.soft_plate(foot, 0.16, SHADOW_SPREAD, detail), _mat_shadow, cap, _root, "Shadows")
 	_tiles = MmBatch.new(MeshKit.rounded_plate(0.62, 0.14, 0.01), _mat_glow, 40, _root, "PathTiles")
 	_sparks = MmBatch.new(MeshKit.rounded_box(Vector3.ONE, 0.2, 1, 0.1), _mat_plain, MAX_PARTICLES, _root, "Sparks")
-	_dents = MmBatch.new(MeshKit.rounded_plate(0.78, 0.12, 0.012), _mat_socket, 130, _board_root, "Dents")
-	_studs = MmBatch.new(MeshKit.chamfer_cylinder(0.13, 0.06, 0.02, 16), _mat_plain, 4, _board_root, "Studs")
+	_dents = MmBatch.new(MeshKit.dent(0.78, 0.15, detail), _mat_socket, 130, _board_root, "Dents")
+	_studs = MmBatch.new(MeshKit.chamfer_cylinder(0.11, 0.06, 0.02, 16), _mat_plain, 4, _board_root, "Studs")
+	_live = [_bars, _pucks, _bar_outlines, _puck_outlines, _eyes, _pupils, _noses, _chevrons, _arrows, _shadows, _tiles]
+	_live.append_array(_marks)
+
+
+static func _bar_box(length: int) -> Vector3:
+	return Vector3(length - GAP, PIECE_H, 1.0 - GAP)
 
 
 static func _bar_mesh(length: int) -> Mesh:
-	return MeshKit.rounded_box(Vector3(length - GAP, PIECE_H, 1.0 - GAP), 0.1, 2, 0.3)
+	return MeshKit.bar(_bar_box(length), 0)
 
 
-static func _puck_mesh() -> Mesh:
-	return MeshKit.chamfer_cylinder(PUCK_R, PUCK_H, 0.06, 24, 0.3)
+## Eyes, arrowhead and chevrons of a bar baked into one mesh, for the home logo.
+static func face_mesh(length: int, dir: int) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top: float = PIECE_H * 0.5
+	var hx: float = (length - 1) * 0.5
+	var ink: Color = BoardPalette.INK
+	for s: float in [-1.0, 1.0]:
+		MeshKit.append_tinted(st, MeshKit.dome(0), _eye_xf(hx, top, s, 1.0), BoardPalette.EYE)
+		MeshKit.append_tinted(st, MeshKit.dome(1), _pupil_xf(hx, top, s), ink)
+	MeshKit.append_tinted(st, MeshKit.nose(), _nose_xf(hx, top), ink)
+	for i: int in range(1, length):
+		MeshKit.append_tinted(st, MeshKit.chevron(), Transform3D(Basis.IDENTITY, Vector3(hx - i, top - 0.005, 0)), _chevron_colour(LookPalette.body(dir, false)))
+	return st.commit()
+
+
+static func _eye_xf(hx: float, top: float, side: float, open: float) -> Transform3D:
+	return Transform3D(Basis.from_scale(Vector3(0.105 * open, 0.04, 0.09)), Vector3(hx - 0.07, top - 0.002, 0.155 * side))
+
+
+static func _pupil_xf(hx: float, top: float, side: float) -> Transform3D:
+	return Transform3D(Basis.from_scale(Vector3(0.054, 0.025, 0.05)), Vector3(hx - 0.035, top + 0.026, 0.155 * side))
+
+
+static func _nose_xf(hx: float, top: float) -> Transform3D:
+	return Transform3D(Basis.IDENTITY, Vector3(hx + 0.265, top - 0.005, 0))
+
+
+static func _chevron_colour(body: Color) -> Color:
+	return BoardPalette.INK.lerp(body, 0.18)
 
 
 ## Felt, frame and sockets for a board size. Rebuilt only when the size or world changes.
@@ -243,44 +281,40 @@ func _build_board(w: int, h: int, world: int) -> void:
 			c.queue_free()
 	var felt: MeshInstance3D = MeshInstance3D.new()
 	felt.name = "Felt"
-	felt.mesh = MeshKit.rounded_box(Vector3(w + FELT_PAD * 2.0, 0.04, h + FELT_PAD * 2.0), 0.08, 1, 0.0)
-	felt.position = Vector3(0, -0.02, 0)
+	felt.mesh = MeshKit.bed(w + FELT_PAD * 2.0, h + FELT_PAD * 2.0)
 	felt.material_override = _mat_felt
 	_mat_felt.albedo_color = LookPalette.felt(world)
 	_board_root.add_child(felt)
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bw: float = w + BASE_PAD * 2.0
-	var bh: float = h + BASE_PAD * 2.0
-	st.append_from(MeshKit.rounded_box(Vector3(bw, BASE_H, bh), 0.12, 2, 0.35), 0, Transform3D(Basis.IDENTITY, Vector3(0, -0.04 - BASE_H * 0.5, 0)))
-	var rail_y: float = -0.04 + RAIL_H * 0.5
-	var zr: float = h * 0.5 + FELT_PAD + RAIL * 0.5
-	var xr: float = w * 0.5 + FELT_PAD + RAIL * 0.5
-	st.append_from(MeshKit.rounded_box(Vector3(bw, RAIL_H, RAIL), 0.1, 2, 0.3), 0, Transform3D(Basis.IDENTITY, Vector3(0, rail_y, -zr)))
-	st.append_from(MeshKit.rounded_box(Vector3(bw, RAIL_H, RAIL), 0.1, 2, 0.3), 0, Transform3D(Basis.IDENTITY, Vector3(0, rail_y, zr)))
-	st.append_from(MeshKit.rounded_box(Vector3(RAIL, RAIL_H, h + FELT_PAD * 2.0), 0.1, 2, 0.3), 0, Transform3D(Basis.IDENTITY, Vector3(-xr, rail_y, 0)))
-	st.append_from(MeshKit.rounded_box(Vector3(RAIL, RAIL_H, h + FELT_PAD * 2.0), 0.1, 2, 0.3), 0, Transform3D(Basis.IDENTITY, Vector3(xr, rail_y, 0)))
+	var bed: Vector2 = Vector2(w, h) + Vector2.ONE * FELT_PAD * 2.0
 	var frame: MeshInstance3D = MeshInstance3D.new()
 	frame.name = "Frame"
-	frame.mesh = st.commit()
+	frame.mesh = MeshKit.tray(bed.x, bed.y, RAIL, RAIL_TOP, -0.04 - BASE_H, clampi(quality, 0, 2))
 	frame.material_override = _mat_frame
-	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Quality.shadows(quality) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_board_root.add_child(frame)
+	# Soft shade on the table under the front of the tray.
+	var under: MeshInstance3D = MeshInstance3D.new()
+	under.name = "Ground"
+	under.mesh = MeshKit.soft_plate(bed * 0.5 + Vector2(RAIL - 0.12, RAIL), 0.34, 0.22, 0)
+	under.position = Vector3(0, -0.06 - BASE_H, 0.16)
+	under.material_override = _mat_shadow
+	_board_root.add_child(under)
 	_mat_frame.set_shader_parameter("tint", LookPalette.frame())
 	_mat_frame.set_shader_parameter("grain", LookPalette.grain() * 1.4)
 	_dents.begin()
 	var sock: Color = LookPalette.socket(world)
 	for y: int in h:
 		for x: int in w:
-			_dents.add(Transform3D(Basis.IDENTITY, _cell_pos(Vector2(x + 0.5, y + 0.5)) + Vector3(0, -0.006, 0)), sock)
+			_dents.add(Transform3D(Basis.IDENTITY, _cell_pos(Vector2(x + 0.5, y + 0.5)) + Vector3(0, 0.002, 0)), sock)
 	_dents.commit()
+	var xr: float = bed.x * 0.5 + RAIL * 0.5 - 0.02
+	var zr: float = bed.y * 0.5 + RAIL * 0.5 - 0.02
 	_studs.begin()
 	if str(LookPalette.look.get("frame", "plain")) == "brass":
 		for sx: float in [-1.0, 1.0]:
 			for sz: float in [-1.0, 1.0]:
-				_studs.add(Transform3D(Basis.IDENTITY, Vector3(sx * xr, rail_y + RAIL_H * 0.5 + 0.02, sz * zr)), LookPalette.BRASS)
+				_studs.add(Transform3D(Basis.IDENTITY, Vector3(sx * xr, RAIL_TOP + 0.02, sz * zr)), LookPalette.BRASS)
 	_studs.commit()
-	_sun.directional_shadow_max_distance = 40.0 + h
 
 
 # --- layout and mapping ------------------------------------------------------
@@ -459,19 +493,8 @@ func _fill() -> void:
 	var reduce: bool = Tokens.reduce_motion
 	var idle: bool = Quality.idle_motion(quality)
 	var aid: bool = bool(Save.get_value("aid", false))
-	for b: MmBatch in _bodies:
+	for b: MmBatch in _live:
 		b.begin()
-	for b2: MmBatch in _outlines:
-		b2.begin()
-	for b3: MmBatch in _marks:
-		b3.begin()
-	_eyes.begin()
-	_pupils.begin()
-	_noses.begin()
-	_chevrons.begin()
-	_arrows.begin()
-	_shadows.begin()
-	_tiles.begin()
 	var focus_bar: SlipBar = v.focused_bar()
 	var ripple: float = 0.0
 	if _ripple_t >= 0.0:
@@ -539,19 +562,8 @@ func _fill() -> void:
 			_tiles.add(Transform3D(Basis.IDENTITY, _cell_pos(Vector2(c) + Vector2(0.5, 0.5), 0.004)), Color(Tokens.c("danger"), a))
 	for e3: Dictionary in v._leaving:
 		_add_leaving(e3, reduce, aid)
-	for b4: MmBatch in _bodies:
-		b4.commit()
-	for b5: MmBatch in _outlines:
-		b5.commit()
-	for b6: MmBatch in _marks:
-		b6.commit()
-	_eyes.commit()
-	_pupils.commit()
-	_noses.commit()
-	_chevrons.commit()
-	_arrows.commit()
-	_shadows.commit()
-	_tiles.commit()
+	for b2: MmBatch in _live:
+		b2.commit()
 
 
 ## Squash along the motion axis at the moment of contact, volume kept by the caller.
@@ -576,45 +588,41 @@ func _body_xf(head: Vector2i, dir: int, length: int, spin: bool, off: Vector2, s
 func _add_piece(dir: int, length: int, spin: bool, xf: Transform3D, col: Color, blink: float, squint: bool, aid: bool, sc: float) -> void:
 	if sc <= 0.001:
 		return
-	var kind: int = 3 if spin else length - 1
-	_bodies[kind].add(xf, col, LookPalette.grain())
+	var stretch: float = 0.0 if spin else (length - 1) * 0.5
+	(_pucks if spin else _bars).add(xf, col, Color(LookPalette.grain(), 0.0, stretch, 0.0))
 	var top: float = (PUCK_H if spin else PIECE_H) * 0.5
-	var hx: float = 0.0 if spin else (length - 1) * 0.5
+	var hx: float = PUCK_FACE if spin else (length - 1) * 0.5
 	var ink: Color = BoardPalette.INK
 	for s: float in [-1.0, 1.0]:
-		var e: Vector3 = Vector3(hx - 0.06, top, 0.15 * s)
 		if squint:
-			_pupils.add(xf * Transform3D(Basis.from_scale(Vector3(0.025, 0.018, 0.075)), e + Vector3(0, 0.01, 0)), ink)
+			_pupils.add(xf * Transform3D(Basis.from_scale(Vector3(0.025, 0.018, 0.08)), Vector3(hx - 0.06, top, 0.155 * s)), ink)
 			continue
-		var open: float = 1.0 - 0.9 * blink
-		_eyes.add(xf * Transform3D(Basis.from_scale(Vector3(0.105 * open, 0.035, 0.085)), e), BoardPalette.EYE)
+		_eyes.add(xf * _eye_xf(hx, top, s, 1.0 - 0.9 * blink), BoardPalette.EYE)
 		if blink < 0.6:
-			_pupils.add(xf * Transform3D(Basis.from_scale(Vector3(0.05, 0.03, 0.05)), e + Vector3(0.035, 0.02, 0)), ink)
-	_noses.add(xf * Transform3D(Basis.IDENTITY, Vector3(hx + 0.27, top - 0.005, 0)), ink)
+			_pupils.add(xf * _pupil_xf(hx, top, s), ink)
+	_noses.add(xf * _nose_xf(hx, top), ink)
 	if spin:
 		_arrows.add(xf * Transform3D(Basis.IDENTITY, Vector3(0, top - 0.005, 0)), Color(ink, 1.0).lerp(col, 0.35))
 	else:
 		for i: int in range(1, length):
-			_chevrons.add(xf * Transform3D(Basis.IDENTITY, Vector3(hx - i, top - 0.005, 0)), ink.lerp(col, 0.3))
+			_chevrons.add(xf * Transform3D(Basis.IDENTITY, Vector3(hx - i, top - 0.005, 0)), _chevron_colour(col))
 	if aid:
-		var mark_col: Color = col.darkened(0.45)
-		var ex: float = 0.2 if spin else (length - GAP) * 0.5 - 0.17
-		var ez: float = 0.2 if spin else 0.26
-		for sx: float in [-1.0, 1.0]:
-			for sz: float in [-1.0, 1.0]:
-				_marks[dir].add(xf * Transform3D(Basis.IDENTITY, Vector3(ex * sx, top - 0.005, ez * sz)), mark_col)
+		var mark_col: Color = BoardPalette.INK.lerp(col, 0.25)
+		if spin:
+			_marks[dir].add(xf * Transform3D(Basis.from_scale(Vector3(1.15, 1.0, 1.15)), Vector3(-0.17, top - 0.005, 0.0)), mark_col)
+		else:
+			for sx: float in [-1.0, 1.0]:
+				for sz: float in [-1.0, 1.0]:
+					_marks[dir].add(xf * Transform3D(Basis.IDENTITY, Vector3(((length - GAP) * 0.5 - 0.145) * sx, top - 0.005, 0.285 * sz)), mark_col)
 	var foot: Vector3 = xf.origin
 	var height: float = foot.y - (PUCK_H if spin else PIECE_H) * 0.5
 	var fade: float = clampf(1.0 - height * 2.5, 0.2, 1.0)
-	var span: float = 1.0 if spin else float(length)
-	var sh: Basis = Basis(Vector3.UP, YAW[dir]) * Basis.from_scale(Vector3(span * 1.05, 1.0, 1.05) * sc * fade)
-	_shadows.add(Transform3D(sh, Vector3(foot.x, 0.004, foot.z + 0.04)), Color(1, 1, 1, 0.85 * fade))
+	var sh: Basis = Basis(Vector3.UP, YAW[dir]) * Basis.from_scale(Vector3(sc, 1.0, sc))
+	_shadows.add(Transform3D(sh, Vector3(foot.x + 0.02, 0.006, foot.z + 0.05)), Color(1, 1, 1, fade), Color(0.0, 1.0 if spin else 0.0, stretch, 0.0))
 
 
 func _add_outline(length: int, spin: bool, xf: Transform3D, col: Color) -> void:
-	var kind: int = 3 if spin else length - 1
-	var grow: Basis = Basis.from_scale(Vector3(1.0 + 0.12 / maxf(length, 1), 1.14, 1.14))
-	_outlines[kind].add(Transform3D(xf.basis * grow, xf.origin), col)
+	(_puck_outlines if spin else _bar_outlines).add(xf, col, Color(0.0, OUTLINE, 0.0 if spin else (length - 1) * 0.5, 0.0))
 
 
 func _add_path(bar: SlipBar) -> void:
@@ -718,6 +726,7 @@ func material_count() -> int:
 	return seen.size()
 
 
+## Custom data of a piece: x grain, z half the extra length of a bar.
 const WOOD_SHADER: String = """
 shader_type spatial;
 render_mode diffuse_lambert, specular_schlick_ggx;
@@ -725,23 +734,62 @@ render_mode diffuse_lambert, specular_schlick_ggx;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float grain = 0.0;
 uniform bool use_custom = true;
-varying vec3 local_pos;
 varying float grain_amount;
 
 void vertex() {
-	local_pos = VERTEX;
-	grain_amount = use_custom ? INSTANCE_CUSTOM.x : grain;
+	grain_amount = grain;
+	if (use_custom) {
+		grain_amount = INSTANCE_CUSTOM.x;
+		float pull = sign(VERTEX.x) * INSTANCE_CUSTOM.z;
+		VERTEX.x += pull;
+		UV.x += pull;
+	}
 }
 
 void fragment() {
-	float wave = local_pos.z + 0.05 * sin(local_pos.x * 2.3 + local_pos.z * 4.0);
-	float g = sin(wave * 34.0 + sin(local_pos.x * 0.9) * 1.5) * 0.5 + 0.5;
-	g = smoothstep(0.55, 1.0, g) * (0.6 + 0.4 * sin(local_pos.x * 5.0 + wave * 9.0));
+	float wave = UV.y + 0.05 * sin(UV.x * 2.3 + UV.y * 4.0);
+	float g = sin(wave * 34.0 + sin(UV.x * 0.9) * 1.5) * 0.5 + 0.5;
+	g = smoothstep(0.55, 1.0, g) * (0.6 + 0.4 * sin(UV.x * 5.0 + wave * 9.0));
 	vec3 base = COLOR.rgb * tint.rgb;
 	ALBEDO = base * (1.0 - grain_amount * g);
 	ROUGHNESS = 0.68;
 	SPECULAR = 0.3;
-	RIM = 0.15;
-	RIM_TINT = 0.5;
+}
+"""
+
+## Shell behind a piece. Custom data: y width in cells, z as above.
+const OUTLINE_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, cull_front;
+varying flat vec3 line;
+
+void vertex() {
+	line = COLOR.rgb;
+	VERTEX.x += sign(VERTEX.x) * INSTANCE_CUSTOM.z;
+	VERTEX.xz += normalize(NORMAL.xz + vec2(0.00001)) * INSTANCE_CUSTOM.y;
+	VERTEX.y += 0.02;
+}
+
+void fragment() {
+	ALBEDO = line;
+}
+"""
+
+## Soft contact shade. Custom data: y 1 for a round piece, z as above.
+const SHADOW_SHADER: String = """
+shader_type spatial;
+render_mode unshaded, depth_draw_never;
+uniform float round_radius = 0.38;
+uniform vec4 shade : source_color = vec4(0.0, 0.0, 0.0, 0.5);
+
+void vertex() {
+	vec2 circle = normalize(VERTEX.xz) * (round_radius + UV.x);
+	VERTEX.x += sign(VERTEX.x) * INSTANCE_CUSTOM.z;
+	VERTEX.xz = mix(VERTEX.xz, circle, INSTANCE_CUSTOM.y);
+}
+
+void fragment() {
+	ALBEDO = shade.rgb;
+	ALPHA = shade.a * COLOR.a;
 }
 """
