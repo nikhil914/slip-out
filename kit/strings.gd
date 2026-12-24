@@ -30,6 +30,7 @@ const STARS_TOTAL: String = "%d of %d stars"
 const WORLD_STARS: String = "%d/%d"
 const LOCKED: String = "Locked"
 const LEFT: String = "%d left"
+const LEFT_WIDEST: String = "%s left"
 const HEARTS: String = "%d of 3 hearts"
 
 const WORLDS: Array[String] = ["Meadow", "Harbour", "Workshop", "Dusk", "Night"]

@@ -36,10 +36,10 @@ const LIGHT: Dictionary = {
 	"on_primary": Color("#ffffff"),
 	"text": Color("#2a2622"),
 	"text_muted": Color("#665d53"),
-	"success": Color("#1d7f46"),
+	"success": Color("#1a7440"),
 	"danger": Color("#c0333b"),
-	"warn": Color("#9a6200"),
-	"gold": Color("#e3a008"),
+	"warn": Color("#8a5600"),
+	"gold": Color("#b07700"),
 	"gold_ink": Color("#8a5d00"),
 	"scrim": Color(0.1, 0.08, 0.05, 0.45),
 }
@@ -57,7 +57,7 @@ const DARK: Dictionary = {
 	"danger": Color("#ff7070"),
 	"warn": Color("#ffbd59"),
 	"gold": Color("#ffcc4d"),
-	"gold_ink": Color("#8a5d00"),
+	"gold_ink": Color("#ffe08a"),
 	"scrim": Color(0.0, 0.0, 0.0, 0.6),
 }
 
@@ -87,9 +87,10 @@ static func font(role: String) -> int:
 	return int(round(float(TYPE[role]) * DP * text_scale))
 
 
-## Duration scaled for reduce motion.
+## Duration of a transition. Reduce motion swaps movement for fades, and a fade needs time
+## to read as calm, so short ones get longer there, never faster.
 static func t(seconds: float) -> float:
-	return seconds * (0.5 if reduce_motion else 1.0)
+	return maxf(seconds, BASE) if reduce_motion else seconds
 
 
 static func luminance(col: Color) -> float:

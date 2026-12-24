@@ -37,6 +37,10 @@ func board_rect() -> Rect2:
 	return Rect2(_origin, Vector2(view.board.w, view.board.h) * _cell)
 
 
+func frame_rect() -> Rect2:
+	return board_rect().grow(_cell * 0.22)
+
+
 func cell_px() -> float:
 	return _cell
 

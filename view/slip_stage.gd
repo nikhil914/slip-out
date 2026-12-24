@@ -44,6 +44,11 @@ func board_rect() -> Rect2:
 	return Rect2()
 
 
+## Screen rect around the whole tray with its frame, in stage px.
+func frame_rect() -> Rect2:
+	return board_rect()
+
+
 ## Rough size of one cell on screen, for drag tolerance.
 func cell_px() -> float:
 	return 60.0

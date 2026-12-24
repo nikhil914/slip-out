@@ -235,8 +235,9 @@ func _build_batches() -> void:
 	_bar_outlines = MmBatch.new(MeshKit.bar_band(_bar_box(1), detail), _mat_outline, 12, _root, "BarOutlines")
 	_puck_outlines = MmBatch.new(MeshKit.puck_band(PUCK_R, detail), _mat_outline, 12, _root, "PuckOutlines")
 	var dome: Mesh = MeshKit.dome(detail)
-	_eyes = MmBatch.new(dome, _mat_plain, cap * 2, _root, "Eyes")
-	_pupils = MmBatch.new(MeshKit.dome(maxi(detail, 1)), _mat_plain, cap * 2, _root, "Pupils")
+	_eyes = MmBatch.new(dome, _mat_plain, cap * (4 if detail > 0 else 2), _root, "Eyes")
+	# Below High both use the same dome, so they share one draw call.
+	_pupils = _eyes if detail > 0 else MmBatch.new(MeshKit.dome(1), _mat_plain, cap * 2, _root, "Pupils")
 	_noses = MmBatch.new(MeshKit.nose(), _mat_plain, cap, _root, "Noses")
 	_chevrons = MmBatch.new(MeshKit.chevron(), _mat_plain, cap * 2, _root, "Chevrons")
 	_arrows = MmBatch.new(MeshKit.turn_arrow(), _mat_plain, 40, _root, "Arrows")
@@ -249,8 +250,10 @@ func _build_batches() -> void:
 	_puffs = MmBatch.new(MeshKit.puff(), _mat_glow, MAX_PARTICLES, _root, "Puffs")
 	_dents = MmBatch.new(MeshKit.dent(0.78, 0.15, detail), _mat_socket, 130, _board_root, "Dents")
 	_studs = MmBatch.new(MeshKit.chamfer_cylinder(0.11, 0.06, 0.02, 16), _mat_plain, 4, _board_root, "Studs")
-	_live = [_bars, _pucks, _bar_outlines, _puck_outlines, _eyes, _pupils, _noses, _chevrons, _arrows, _shadows, _tiles]
+	_live = [_bars, _pucks, _bar_outlines, _puck_outlines, _eyes, _noses, _chevrons, _arrows, _shadows, _tiles]
 	_live.append_array(_marks)
+	if _pupils != _eyes:
+		_live.append(_pupils)
 
 
 static func _bar_box(length: int) -> Vector3:
@@ -428,6 +431,12 @@ func piece_rect(bar: SlipBar) -> Rect2:
 func board_rect() -> Rect2:
 	var b: SlipBoard = view.board
 	return _rect_of(Vector2.ZERO, Vector2(b.w, b.h), 0.0, PIECE_H)
+
+
+func frame_rect() -> Rect2:
+	var b: SlipBoard = view.board
+	var out: Vector2 = Vector2.ONE * BASE_PAD
+	return _rect_of(-out, Vector2(b.w, b.h) + out, -0.04 - BASE_H, RAIL_TOP)
 
 
 func cell_px() -> float:

@@ -3,8 +3,6 @@ extends Control
 ## Main scene: home, level map, settings, help, credits, game host, sheets and back handling.
 ## main.gd plugs the game in through the hooks in the first block.
 
-const TOP_SAFE: int = 90
-
 var _bg: ColorRect
 var _root: MarginContainer
 var _sheet: Sheet
@@ -57,6 +55,7 @@ func _ready() -> void:
 	_root = MarginContainer.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
+	get_viewport().size_changed.connect(_fit_safe_area)
 	Engage.level_count = level_count()
 	_watch = QualityWatch.new(int(Save.get_value("graphics_auto", 0)), int(Save.get_value("simple_offer", 0)) != 0)
 	Save.put("daily", SlipStreak.migrate(Save.get_value("daily", {})))
@@ -82,10 +81,18 @@ func apply_settings() -> void:
 	Engage.apply_look()
 	_bg.color = Tokens.c("bg")
 	var pad: int = Tokens.space(4)
-	for side: String in ["left", "right", "bottom"]:
+	for side: String in ["left", "right"]:
 		_root.add_theme_constant_override("margin_" + side, pad)
-	_root.add_theme_constant_override("margin_top", TOP_SAFE)
+	_fit_safe_area()
 	Sfx.apply_settings()
+
+
+## Keeps the screens clear of the display cutout and the gesture bar.
+func _fit_safe_area() -> void:
+	var inset: Vector2 = Ui.safe_insets()
+	var pad: float = Tokens.space(4)
+	_root.add_theme_constant_override("margin_top", int(maxf(pad, inset.x + Tokens.space(1))))
+	_root.add_theme_constant_override("margin_bottom", int(maxf(pad, inset.y + Tokens.space(1))))
 
 
 func _process(delta: float) -> void:
@@ -149,6 +156,8 @@ func _notification(what: int) -> void:
 		go_back()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		Save.flush()
+	elif what == NOTIFICATION_APPLICATION_RESUMED and _root != null:
+		_fit_safe_area()
 
 
 func _unhandled_input(event: InputEvent) -> void:

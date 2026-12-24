@@ -2,6 +2,9 @@ class_name Ui
 extends RefCounted
 ## Theme and widget helpers shared by every screen. Colours and sizes come from Tokens.
 
+## Depth of a raised button in dp.
+const LIP: float = 4.0
+
 
 static func theme(accent: Color = Color(0, 0, 0, 0)) -> Theme:
 	var primary: Color = Tokens.c("primary") if accent.a == 0.0 else accent
@@ -86,6 +89,42 @@ static func box(color: Color, radius: float = Tokens.RADIUS_M, pad: float = 16.0
 	sb.content_margin_bottom = Tokens.dp(pad * 0.5)
 	sb.anti_aliasing = true
 	return sb
+
+
+## Space the display cutout and the gesture bar take at the top (x) and bottom (y), in canvas px.
+static func safe_insets() -> Vector2:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or not OS.has_feature("mobile"):
+		return Vector2.ZERO
+	return insets_for(DisplayServer.window_get_size(), DisplayServer.get_display_safe_area(), tree.root.get_visible_rect().size.y)
+
+
+## Screen px to canvas px. An empty or odd safe area counts as no inset; none takes over 12% of the height.
+static func insets_for(window: Vector2i, safe: Rect2i, canvas_height: float) -> Vector2:
+	if window.y <= 0 or safe.size.y <= 0:
+		return Vector2.ZERO
+	var scale: float = canvas_height / window.y
+	var most: float = canvas_height * 0.12
+	return Vector2(
+		clampf(safe.position.y * scale, 0.0, most),
+		clampf((window.y - safe.end.y) * scale, 0.0, most))
+
+
+## Look of a Play button: a raised lip that sinks when pressed, or a flat outline once used up.
+static func raised(b: Button, ready: bool) -> void:
+	var face: Color = Tokens.c("surface_alt")
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		var sb: StyleBoxFlat = box(face, 999.0)
+		if not ready:
+			sb.draw_center = false
+			sb.border_color = Tokens.c("outline")
+			sb.set_border_width_all(int(Tokens.dp(1.5)))
+		else:
+			var down: bool = state != "normal" and state != "hover"
+			sb.border_color = face.darkened(0.4 if Tokens.dark else 0.2)
+			sb.border_width_bottom = int(Tokens.dp(1 if down else LIP))
+			sb.expand_margin_top = -Tokens.dp(LIP - 1.0) if down else 0.0
+		b.add_theme_stylebox_override(state, sb)
 
 
 static func button(text: String, on_press: Callable, secondary: bool = false) -> Button:
