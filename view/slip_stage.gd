@@ -44,6 +44,11 @@ func board_rect() -> Rect2:
 	return Rect2()
 
 
+## Screen rect around the whole tray with its frame, in stage px.
+func frame_rect() -> Rect2:
+	return board_rect()
+
+
 ## Rough size of one cell on screen, for drag tolerance.
 func cell_px() -> float:
 	return 60.0
@@ -63,7 +68,8 @@ func on_left(_bar: SlipBar, _path: Array[Vector2i]) -> void:
 	pass
 
 
-func on_bump(_bar: SlipBar, _blocker: SlipBar) -> void:
+## The lunging piece meets the one that blocks it, a moment after on_bump.
+func on_contact(_bar: SlipBar, _blocker: SlipBar) -> void:
 	pass
 
 

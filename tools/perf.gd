@@ -1,5 +1,5 @@
 extends Node
-## Prints draw calls and primitives for three board states with Graphics on High.
+## Prints draw calls and primitives for three board states at one Graphics level.
 ## Run: tools/perf.sh (xvfb, OpenGL 3). Frame time under software GL means nothing; counts do.
 ## The player's save is put back afterwards.
 
@@ -26,7 +26,8 @@ func _fresh() -> void:
 		main.queue_free()
 		await get_tree().process_frame
 	Save.data = Save.defaults()
-	Save.data["graphics"] = 1
+	Save.data["graphics"] = maxi(int(OS.get_environment("GRAPHICS")), 1)
+	Save.data["reduce_motion"] = 0
 	Save.data["stars"] = {"0": 3}
 	main = load("res://main.tscn").instantiate()
 	get_tree().root.add_child.call_deferred(main)
@@ -38,10 +39,10 @@ func _frames(n: int) -> void:
 		await get_tree().process_frame
 
 
-func _measure(label: String) -> void:
+func _measure(label: String, frames: int = 20) -> void:
 	var draws: int = 0
 	var prims: int = 0
-	for i: int in 20:
+	for i: int in frames:
 		await get_tree().process_frame
 		draws = maxi(draws, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
 		prims = maxi(prims, int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)))
@@ -73,7 +74,7 @@ func _run() -> void:
 			v.call("_start_preview", v.board.bars[SlipDescribe.blocker(v.board, i2)])
 			break
 	v.stage.on_win()
-	await _frames(2)
-	await _measure("busiest moment")
 	var st: SlipStage3D = v.stage as SlipStage3D
+	# Long enough for the slides, the bump and the burst over the cleared board.
+	await _measure("busiest moment", 45)
 	print("PERF nodes %d, materials %d, live particles %d" % [st.node_count(), st.material_count(), st.live_particles()])

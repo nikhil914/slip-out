@@ -31,6 +31,11 @@ static func grain(wood_id: String = "") -> float:
 	return float(_wood(wood_id if wood_id != "" else str(look["wood"]))[4])
 
 
+## Fainter than on the frame, so the grain never competes with the arrows.
+static func piece_grain() -> float:
+	return grain() * 0.65
+
+
 ## Body colour of a piece in 3D for the given look.
 static func body(dir: int, spin: bool, wood_id: String = "") -> Color:
 	var w: Array = _wood(wood_id if wood_id != "" else str(look["wood"]))
@@ -52,4 +57,4 @@ static func felt(world: int, felt_id: String = "") -> Color:
 
 static func socket(world: int, felt_id: String = "") -> Color:
 	var f: Color = felt(world, felt_id)
-	return f.darkened(0.09) if f.get_luminance() > 0.3 else f.darkened(0.3)
+	return f.darkened(0.04) if f.get_luminance() > 0.3 else f.darkened(0.22)

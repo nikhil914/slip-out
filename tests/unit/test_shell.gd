@@ -154,3 +154,60 @@ func test_tap_shows_all_stars_at_once() -> void:
 	assert_false(row.skip())
 	await wait_seconds(1.3)
 	assert_signal_emit_count(row, "star_shown", 1)
+
+
+func test_safe_area_scales_to_the_canvas() -> void:
+	assert_eq(Ui.insets_for(Vector2i(1080, 2400), Rect2i(0, 0, 1080, 2400), 2400.0), Vector2.ZERO)
+	assert_eq(Ui.insets_for(Vector2i(1080, 2400), Rect2i(0, 100, 1080, 2240), 2400.0), Vector2(100, 60))
+	var half: Vector2 = Ui.insets_for(Vector2i(540, 1200), Rect2i(0, 50, 540, 1120), 2400.0)
+	assert_almost_eq(half.x, 100.0, 0.01)
+	assert_almost_eq(half.y, 60.0, 0.01)
+
+
+func test_safe_area_ignores_odd_values() -> void:
+	assert_eq(Ui.insets_for(Vector2i.ZERO, Rect2i(0, 0, 100, 100), 1920.0), Vector2.ZERO)
+	assert_eq(Ui.insets_for(Vector2i(1080, 1920), Rect2i(), 1920.0), Vector2.ZERO)
+	var wild: Vector2 = Ui.insets_for(Vector2i(1080, 1920), Rect2i(0, 1500, 1080, 100), 1920.0)
+	assert_lte(wild.x, 1920.0 * 0.12 + 0.01)
+	assert_lte(wild.y, 1920.0 * 0.12 + 0.01)
+	assert_eq(Ui.safe_insets(), Vector2.ZERO)
+
+
+func test_board_gets_most_of_the_screen() -> void:
+	main.size = Vector2(1080, 1920)
+	main.start_game(12)
+	await wait_process_frames(3)
+	var canvas: Control = _view().get("_canvas")
+	assert_between(canvas.size.y / main.size.y, 0.65, 0.73)
+
+
+func test_tips_and_counts_leave_the_board_where_it_is() -> void:
+	main.start_game(12)
+	await wait_process_frames(3)
+	var view: SlipView = _view()
+	var canvas: Control = view.get("_canvas")
+	var pill: Control = view.get("_pill")
+	var rect: Rect2 = canvas.get_global_rect()
+	var width: float = pill.size.x
+	view.call("_show_tip", "", Strings.TIP_STUCK)
+	(view.get("_left") as Label).text = Strings.LEFT % 1
+	await wait_process_frames(3)
+	assert_eq(canvas.get_global_rect(), rect)
+	assert_eq(pill.size.x, width)
+	var tip: Control = view.get("_tip")
+	assert_lte(tip.size.x, canvas.size.x)
+	assert_lt(tip.size.y, Tokens.dp(110))
+
+
+func test_used_up_buttons_look_flat_but_still_answer() -> void:
+	main.start_game(12)
+	await wait_process_frames(2)
+	var view: SlipView = _view()
+	var hint: Button = view.get("_hint_btn")
+	assert_true(bool(hint.get_meta("ready")))
+	view.board.hints = 0
+	view.call("_refresh")
+	assert_false(bool(hint.get_meta("ready")))
+	assert_false(hint.disabled)
+	view.call("_on_hint")
+	assert_eq((view.get("_tip_label") as Label).text, Strings.HINT_NONE)

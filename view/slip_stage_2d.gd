@@ -37,6 +37,10 @@ func board_rect() -> Rect2:
 	return Rect2(_origin, Vector2(view.board.w, view.board.h) * _cell)
 
 
+func frame_rect() -> Rect2:
+	return board_rect().grow(_cell * 0.22)
+
+
 func cell_px() -> float:
 	return _cell
 
@@ -50,9 +54,10 @@ func on_left(bar: SlipBar, path: Array[Vector2i]) -> void:
 	var edge: Vector2i = path[path.size() - 1] if not path.is_empty() else bar.head
 	var d: Vector2 = Vector2(SlipBar.DIRS[bar.dir])
 	var at: Vector2 = _origin + (Vector2(edge) + Vector2(0.5, 0.5) + d * 0.6) * _cell
-	var n: int = 4 if Tokens.reduce_motion else 9
+	if Tokens.reduce_motion:
+		return
 	_particles.gravity = Vector2.ZERO
-	_particles.burst(at, n, Color(BoardPalette.piece(bar.dir, bar.spin), 0.8), _cell * 2.2, _cell * 0.09, 0.45, d, PI * 0.45)
+	_particles.burst(at, 9, Color(BoardPalette.piece(bar.dir, bar.spin), 0.8), _cell * 2.2, _cell * 0.09, 0.45, d, PI * 0.45)
 
 
 func on_win() -> void:
@@ -88,8 +93,8 @@ func _draw() -> void:
 			o["squint"] = true
 		if v._shaken.has(bar):
 			var e2: Dictionary = v._shaken[bar]
-			off += Vector2(-d.y, d.x) * BarMotion.shake(float(e2["t"]), reduce) * _cell
-			o["squint"] = float(e2["t"]) < SlipView.SQUINT
+			off += Vector2(SlipBar.DIRS[int(e2["dir"])]) * BarMotion.shake(float(e2["t"]), reduce) * _cell
+			o["squint"] = float(e2["t"]) >= 0.0 and float(e2["t"]) < SlipView.SQUINT
 		if v._spun.has(bar):
 			o["angle"] = BarMotion.spin_angle(float((v._spun[bar] as Dictionary)["t"]), reduce)
 		o["offset"] = off
@@ -101,8 +106,10 @@ func _draw() -> void:
 			o["look"] = d
 			o["scale"] = float(o["scale"]) * 1.06
 		PiecePainter.piece(self, _origin, _cell, bar.head, bar.dir, bar.length, bar.spin, o)
-		if v._shaken.has(bar) and float((v._shaken[bar] as Dictionary)["t"]) < SlipView.SQUINT:
-			PiecePainter.outline(self, _origin, _cell, bar.head, bar.dir, bar.length, bar.spin, Tokens.c("danger"), maxf(_cell * 0.06, 2.0), off)
+		var glow_b: float = BarMotion.block_glow(float((v._shaken[bar] as Dictionary)["t"]), reduce) if v._shaken.has(bar) else 0.0
+		if glow_b > 0.0:
+			PiecePainter.outline(self, _origin, _cell, bar.head, bar.dir, bar.length, bar.spin, Color(Color.WHITE, glow_b), maxf(_cell * 0.13, 5.0), off)
+			PiecePainter.outline(self, _origin, _cell, bar.head, bar.dir, bar.length, bar.spin, Color(Tokens.c("danger"), glow_b), maxf(_cell * 0.07, 3.0), off)
 	if v._preview != null and board.bars.has(v._preview):
 		var p: SlipBar = v._preview
 		PiecePainter.outline(self, _origin, _cell, p.head, p.dir, p.length, p.spin, Tokens.c("text"), maxf(_cell * 0.06, 2.0))
@@ -119,7 +126,7 @@ func _draw() -> void:
 			"aid": aid,
 			"offset": dv * BarMotion.slide_offset(t, float(e3["travel"]), reduce) * _cell,
 			"stretch": BarMotion.slide_stretch(t, reduce),
-			"alpha": BarMotion.slide_alpha(t, reduce),
+			"alpha": BarMotion.slide_alpha(t, reduce, float(e3["travel"])),
 		}
 		PiecePainter.piece(self, _origin, _cell, e3["head"], dir, int(e3["length"]), bool(e3["spin"]), o2)
 	for i: int in _particles.capacity:

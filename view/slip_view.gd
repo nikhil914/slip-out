@@ -50,6 +50,11 @@ var _glow_box: StyleBoxFlat
 var _glowing: bool = false
 var _hint_offer: bool = false
 var _end_t: float = -1.0
+## Time until the last bump lands, or -1; the shake, haptic and heart wait for it.
+var _contact_t: float = -1.0
+var _contact_bar: SlipBar = null
+var _contact_block: SlipBar = null
+var _contact_heart: int = 0
 var _tip_t: float = -1.0
 var _clock: EffectsClock = EffectsClock.new()
 var _heart_bits: ParticlePool = ParticlePool.new(16, 0.6, 5)
@@ -69,6 +74,8 @@ var _hint_btn: Button
 var _heal_btn: Button
 var _hint_count: Label
 var _heal_count: Label
+## Icon and label of the two buttons, recoloured when one is used up.
+var _tool_parts: Dictionary = {}
 
 
 ## Builds the board for a level and replays saved actions on it.
@@ -107,7 +114,7 @@ func _ready() -> void:
 	_tip = Ui.panel("surface_alt")
 	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tip_label = Ui.label("", "body", "text")
-	_tip_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tip.add_child(_tip_label)
 	_tip.visible = false
 	_canvas.add_child(_tip)
@@ -131,7 +138,7 @@ func _ready() -> void:
 func _hud() -> HBoxContainer:
 	var row: HBoxContainer = Ui.hbox(Tokens.space(2))
 	_hearts = Control.new()
-	_hearts.custom_minimum_size = Vector2(Tokens.dp(34) * 3, Tokens.touch())
+	_hearts.custom_minimum_size = Vector2(Tokens.dp(34) * 3, Tokens.dp(38))
 	_hearts.focus_mode = Control.FOCUS_NONE
 	_hearts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hearts.draw.connect(_draw_hearts)
@@ -140,12 +147,21 @@ func _hud() -> HBoxContainer:
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(gap)
 	var pill: PanelContainer = PanelContainer.new()
-	pill.add_theme_stylebox_override("panel", Ui.box(Tokens.c("surface"), Tokens.RADIUS_L, 12.0))
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var pill_box: StyleBoxFlat = Ui.box(Tokens.c("surface"), Tokens.RADIUS_M, 14.0)
+	pill_box.content_margin_top = Tokens.dp(3)
+	pill_box.content_margin_bottom = Tokens.dp(10)
+	pill.add_theme_stylebox_override("panel", pill_box)
 	_left = Ui.label("", "label", "text")
 	_left.autowrap_mode = TextServer.AUTOWRAP_OFF
+	# As wide as the biggest count of this board, so the pill never jumps while pieces leave.
+	var digits: int = str(_total).length()
+	for digit: int in 10:
+		var sample: String = Strings.LEFT_WIDEST % str(digit).repeat(digits)
+		_left.custom_minimum_size.x = maxf(_left.custom_minimum_size.x, ceilf(_text_width(sample, "label")))
 	pill.add_child(_left)
 	pill.draw.connect(func() -> void:
-		var pad: float = Tokens.dp(12)
+		var pad: float = Tokens.dp(14)
 		var track: Rect2 = Rect2(pad, pill.size.y - Tokens.dp(7), pill.size.x - pad * 2.0, Tokens.dp(3))
 		pill.draw_rect(track, Tokens.c("outline"))
 		var done: float = 1.0 - float(board.bars.size()) / _total
@@ -153,6 +169,11 @@ func _hud() -> HBoxContainer:
 	_pill = pill
 	row.add_child(pill)
 	return row
+
+
+func _text_width(text: String, role: String) -> float:
+	var font: Font = load("res://kit/Fredoka.ttf")
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, Tokens.font(role)).x
 
 
 func _tools() -> HBoxContainer:
@@ -192,7 +213,8 @@ func _tool(kind: String, text: String, cb: Callable) -> Array:
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
 	inner.set_anchors_preset(Control.PRESET_FULL_RECT)
-	inner.add_child(Icon.make(kind, Tokens.c("text"), Tokens.dp(22)))
+	var icon: Icon = Icon.make(kind, Tokens.c("text"), Tokens.dp(22))
+	inner.add_child(icon)
 	var l: Label = Ui.label(text, "label", "text")
 	l.autowrap_mode = TextServer.AUTOWRAP_OFF
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -204,10 +226,34 @@ func _tool(kind: String, text: String, cb: Callable) -> Array:
 	badge.add_theme_stylebox_override("normal", Ui.box(Tokens.c("primary"), Tokens.dp(11), 4.0))
 	inner.add_child(badge)
 	b.add_child(inner)
+	inner.offset_bottom = -Tokens.dp(Ui.LIP)
+	b.button_down.connect(func() -> void:
+		if bool(b.get_meta("ready", false)):
+			inner.offset_top = Tokens.dp(Ui.LIP - 1.0)
+			inner.offset_bottom = -Tokens.dp(1))
+	b.button_up.connect(func() -> void:
+		inner.offset_top = 0.0
+		inner.offset_bottom = -Tokens.dp(Ui.LIP))
+	_tool_parts[b] = [icon, l, badge]
 	b.pressed.connect(func() -> void:
 		Sfx.play("tap")
 		cb.call())
 	return [b, badge]
+
+
+## Raised with a filled badge while it can be used; flat, outlined and muted once it can't.
+func _set_tool_ready(b: Button, ready: bool) -> void:
+	if b.has_meta("ready") and bool(b.get_meta("ready")) == ready:
+		return
+	b.set_meta("ready", ready)
+	Ui.raised(b, ready)
+	var ink: Color = Tokens.c("text" if ready else "text_muted")
+	var parts: Array = _tool_parts[b]
+	(parts[0] as Icon).tint = ink
+	(parts[1] as Label).add_theme_color_override("font_color", ink)
+	var badge: Label = parts[2]
+	badge.add_theme_color_override("font_color", Tokens.c("on_primary") if ready else ink)
+	badge.add_theme_stylebox_override("normal", Ui.box(Tokens.c("primary" if ready else "surface_alt"), 11.0, 4.0))
 
 
 ## Puts a new board drawer in place. Timers, board and actions stay as they are.
@@ -254,11 +300,15 @@ func _process(delta: float) -> void:
 	var reduce: bool = Tokens.reduce_motion
 	for i: int in range(_leaving.size() - 1, -1, -1):
 		_leaving[i]["t"] = float(_leaving[i]["t"]) + fx
-		if float(_leaving[i]["t"]) >= BarMotion.slide_time(reduce):
+		if float(_leaving[i]["t"]) >= BarMotion.slide_time(reduce, float(_leaving[i]["travel"])):
 			_leaving.remove_at(i)
 	_age(_bumped, fx, BarMotion.BUMP)
-	_age(_shaken, fx, maxf(BarMotion.SHAKE, SQUINT))
+	_age(_shaken, fx, BarMotion.BLOCK_GLOW)
 	_age(_spun, fx, BarMotion.SPIN)
+	if _contact_t >= 0.0:
+		_contact_t -= fx
+		if _contact_t < 0.0:
+			_land_bump()
 	_heart_bits.step(delta)
 	if _flash_t >= 0.0:
 		_flash_t += fx
@@ -395,6 +445,8 @@ func _start_preview(bar: SlipBar) -> void:
 # --- actions ---------------------------------------------------------------
 
 func _tap(index: int) -> void:
+	if _contact_t >= 0.0:
+		_land_bump()
 	var bar: SlipBar = board.bars[index]
 	var path: Array[Vector2i] = board.exit_path(bar)
 	var blocker: int = SlipDescribe.blocker(board, index)
@@ -428,18 +480,19 @@ func _tap(index: int) -> void:
 		SlipBoard.Tap.BUMP:
 			_bumped[bar] = {"t": 0.0, "gap": path.find(block_at)}
 			if blocker_bar != null:
-				_shaken[blocker_bar] = {"t": 0.0}
+				_shaken[blocker_bar] = {"t": 0.0 if Tokens.reduce_motion else -BarMotion.CONTACT, "dir": bar.dir}
 			_flash_cells = path.slice(0, maxi(path.find(block_at) + 1, 1))
 			_flash_t = 0.0
 			_streak = 0
 			noted.emit("bump", 0)
-			_heart_t[clampi(hearts_before - 1, 0, _heart_t.size() - 1)] = 0.0
-			_heart_gain = false
-			stage.on_bump(bar, blocker_bar)
-			_clock.add_trauma(0.45)
-			_break_heart(hearts_before - 1)
+			_contact_bar = bar
+			_contact_block = blocker_bar
+			_contact_heart = hearts_before - 1
+			_contact_t = BarMotion.CONTACT
+			# Phones start a sound a little late, so it goes first and lands with the contact.
 			Sfx.play("bump")
-			Sfx.haptic("thud")
+			if Tokens.reduce_motion:
+				_land_bump()
 			_say(Strings.LIVE_BUMP % [block_at.y + 1, block_at.x + 1, board.hearts])
 			if board.state == SlipBoard.State.PLAYING and board.hearts == 1:
 				_row_t = 0.0
@@ -460,7 +513,7 @@ func _tap(index: int) -> void:
 		_clock.hit_stop(0.07)
 		stage.on_win()
 		_say(Strings.LIVE_WIN % board.stars())
-		_end_t = BarMotion.slide_time(Tokens.reduce_motion) + 0.5
+		_end_t = BarMotion.slide_time(Tokens.reduce_motion, travel) + (0.35 if Tokens.reduce_motion else 0.75)
 	elif board.state == SlipBoard.State.LOST:
 		_say(Strings.LIVE_LOSS)
 		lost_blocker = blocker_bar
@@ -468,6 +521,22 @@ func _tap(index: int) -> void:
 		stage.on_loss()
 		_end_t = 0.8
 	_refresh()
+
+
+## The beat of a bump: everything that says "blocked" happens together here.
+func _land_bump() -> void:
+	_contact_t = -1.0
+	var level: int = Quality.current()
+	stage.on_contact(_contact_bar, _contact_block)
+	if Quality.bump_stop(level):
+		_clock.hit_stop(0.05)
+	if Quality.bump_dust(level):
+		var d: Vector2i = SlipBar.DIRS[_contact_bar.dir]
+		_clock.kick(Vector2(-d.x, d.y))
+	_heart_t[clampi(_contact_heart, 0, _heart_t.size() - 1)] = 0.0
+	_heart_gain = false
+	_break_heart(_contact_heart)
+	Sfx.haptic("thud")
 
 
 func _on_hint() -> void:
@@ -563,8 +632,8 @@ func _refresh() -> void:
 	_heal_count.text = str(board.refunds)
 	_hint_btn.accessibility_name = Strings.HINT_LABEL % board.hints
 	_heal_btn.accessibility_name = Strings.HEAL_LABEL % board.refunds
-	_hint_btn.modulate.a = 1.0 if board.hints > 0 else 0.55
-	_heal_btn.modulate.a = 1.0 if board.refunds > 0 and board.bumps > 0 else 0.55
+	_set_tool_ready(_hint_btn, board.hints > 0)
+	_set_tool_ready(_heal_btn, board.refunds > 0 and board.bumps > 0)
 	_rebuild_access()
 
 
@@ -580,17 +649,24 @@ func _show_tip(id: String, text: String) -> void:
 	_say(text)
 
 
-## Above the tray when there is room, so the tip covers no piece; else over its bottom edge.
+## Floats over the board area and never moves the board: above the tray when there is room,
+## else over its front rail.
 func _place_tip() -> void:
 	var w: float = maxf(_canvas.size.x - Tokens.dp(32), Tokens.dp(100))
-	_tip.size = Vector2(w, 0)
+	var inner: float = w - Tokens.dp(40)
+	var font: Font = load("res://kit/Fredoka.ttf")
+	var text_size: Vector2 = font.get_multiline_string_size(_tip_label.text, HORIZONTAL_ALIGNMENT_CENTER, inner, Tokens.font("body"))
+	# Off for one line: a wrapping label keeps the height of its last, narrower width.
+	_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if _text_width(_tip_label.text, "body") > inner else TextServer.AUTOWRAP_OFF
+	_tip_label.custom_minimum_size.x = inner
+	_tip_label.size = Vector2(inner, ceilf(text_size.y))
 	_tip.reset_size()
-	_tip.size.x = w
-	var h: float = _tip.size.y
-	var y: float = stage.board_rect().position.y - h - Tokens.dp(6)
-	if y < 0.0:
-		y = _canvas.size.y - h - Tokens.dp(4)
-	_tip.position = Vector2((_canvas.size.x - _tip.size.x) * 0.5, y)
+	var h: float = _tip.get_combined_minimum_size().y
+	_tip.size = Vector2(w, h)
+	var y: float = stage.frame_rect().position.y - h - Tokens.dp(4)
+	if y < -Tokens.space(1):
+		y = _canvas.size.y - h + Tokens.space(1)
+	_tip.position = Vector2((_canvas.size.x - w) * 0.5, y)
 
 
 func _hide_tip() -> void:
@@ -643,7 +719,7 @@ func _rebuild_access() -> void:
 func _draw_hearts() -> void:
 	var r: float = Tokens.dp(11)
 	var y: float = _hearts.size.y * 0.5
-	var full: int = board.hearts
+	var full: int = board.hearts + (1 if _contact_t >= 0.0 else 0)
 	var shown: int = maxi(3, full)
 	var pulse: float = BarMotion.row_pulse(_row_t, Tokens.reduce_motion) if _row_t >= 0.0 else 1.0
 	for i: int in shown:

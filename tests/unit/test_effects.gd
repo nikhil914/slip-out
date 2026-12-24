@@ -45,6 +45,35 @@ func test_reduce_motion_turns_off_hit_stop_and_shake() -> void:
 	assert_eq(c.shake(), Vector3.ZERO)
 
 
+func test_kick_pushes_one_way_and_settles() -> void:
+	var c: EffectsClock = EffectsClock.new()
+	c.kick(Vector2.RIGHT)
+	for i: int in 20:
+		c.advance(0.016)
+		var s: Vector3 = c.shake()
+		assert_between(s.x, 0.0, EffectsClock.KICK)
+		assert_eq(s.y, 0.0)
+	assert_almost_eq(c.shake().length(), 0.0, 0.0001)
+	var still: EffectsClock = EffectsClock.new(true, 2)
+	still.kick(Vector2.RIGHT)
+	still.advance(0.05)
+	assert_eq(still.shake(), Vector3.ZERO)
+	var off: EffectsClock = EffectsClock.new(false, 0)
+	off.kick(Vector2.RIGHT)
+	off.advance(0.05)
+	assert_eq(off.shake(), Vector3.ZERO)
+
+
+func test_bump_effects_follow_the_quality_ladder() -> void:
+	assert_true(Quality.bump_stop(Quality.Level.HIGH))
+	assert_true(Quality.bump_stop(Quality.Level.BALANCED))
+	assert_false(Quality.bump_stop(Quality.Level.SAVER))
+	assert_false(Quality.bump_stop(Quality.Level.SIMPLE))
+	assert_true(Quality.bump_dust(Quality.Level.HIGH))
+	assert_false(Quality.bump_dust(Quality.Level.BALANCED))
+	assert_almost_eq(Quality.particle_share(Quality.Level.BALANCED), 0.5, 0.001)
+
+
 func test_shake_setting_off_and_low() -> void:
 	var off: EffectsClock = EffectsClock.new(false, 0)
 	off.add_trauma(1.0)

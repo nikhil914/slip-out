@@ -27,7 +27,7 @@ func _init() -> void:
 	var sb: StyleBoxFlat = Ui.box(Tokens.c("surface"), Tokens.RADIUS_L, 24.0)
 	sb.corner_radius_bottom_left = 0
 	sb.corner_radius_bottom_right = 0
-	sb.content_margin_bottom = Tokens.dp(28)
+	sb.content_margin_bottom = maxf(Tokens.dp(28), Ui.safe_insets().y + Tokens.dp(12))
 	sb.content_margin_top = Tokens.dp(20)
 	_panel.add_theme_stylebox_override("panel", sb)
 	_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -65,7 +65,7 @@ func open() -> void:
 	_fit.call_deferred()
 	if Tokens.reduce_motion:
 		modulate.a = 0.0
-		create_tween().tween_property(self, "modulate:a", 1.0, Tokens.FAST)
+		create_tween().tween_property(self, "modulate:a", 1.0, Tokens.t(Tokens.FAST))
 		return
 	_panel.modulate.a = 1.0
 	await get_tree().process_frame

@@ -25,15 +25,43 @@ func _view(level: int, stage_3d: bool = true) -> SlipView:
 
 
 func test_meshes_have_normals_and_stay_small() -> void:
-	for length: int in [1, 2, 3]:
-		var m: Mesh = MeshKit.rounded_box(Vector3(length - 0.14, 0.3, 0.86), 0.1, 2, 0.3)
-		var arr: Array = m.surface_get_arrays(0)
-		assert_not_null(arr[Mesh.ARRAY_NORMAL])
-		assert_eq((arr[Mesh.ARRAY_NORMAL] as PackedVector3Array).size(), (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
-		assert_lt(MeshKit.triangles(m), 400)
-	assert_lt(MeshKit.triangles(MeshKit.chamfer_cylinder(0.38, 0.24, 0.06, 24)), 500)
+	for detail: int in 3:
+		for m: Mesh in [MeshKit.bar(Vector3(0.86, 0.3, 0.86), detail), MeshKit.puck(0.38, 0.24, detail)]:
+			var arr: Array = m.surface_get_arrays(0)
+			assert_not_null(arr[Mesh.ARRAY_NORMAL])
+			assert_eq((arr[Mesh.ARRAY_NORMAL] as PackedVector3Array).size(), (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+			assert_lt(MeshKit.triangles(m), 400)
+	assert_lt(MeshKit.triangles(MeshKit.dome(0)), 90)
 	assert_lt(MeshKit.triangles(MeshKit.chevron()), 60)
 	assert_lt(MeshKit.triangles(MeshKit.turn_arrow()), 200)
+
+
+func test_lower_detail_means_fewer_triangles() -> void:
+	var before: int = 100000
+	for detail: int in 3:
+		var n: int = MeshKit.triangles(MeshKit.bar(Vector3(0.86, 0.3, 0.86), detail))
+		assert_lt(n, before)
+		before = n
+
+
+func test_toy_shading_is_dark_at_the_foot_and_bright_on_the_edge() -> void:
+	for detail: int in 3:
+		var arr: Array = MeshKit.bar(Vector3(0.86, 0.3, 0.86), detail).surface_get_arrays(0)
+		var pts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		for i: int in pts.size():
+			if pts[i].y > 0.149:
+				assert_gt(cols[i].r, 0.9)
+			elif pts[i].y < -0.149:
+				assert_lt(cols[i].r, 0.6)
+
+
+func test_bars_fit_their_size() -> void:
+	for detail: int in 3:
+		var box: AABB = MeshKit.bar(Vector3(1.86, 0.3, 0.86), detail).get_aabb()
+		assert_almost_eq(box.size.x, 1.86, 0.01)
+		assert_almost_eq(box.size.y, 0.3, 0.01)
+		assert_almost_eq(box.size.z, 0.86, 0.01)
 
 
 func test_rounded_box_fits_its_size() -> void:
@@ -130,7 +158,71 @@ func test_quality_levels_map_from_the_setting() -> void:
 	assert_eq(Quality.level_for(0, 1), Quality.Level.BALANCED)
 	assert_eq(Quality.level_for(1, 2), Quality.Level.HIGH)
 	assert_eq(Quality.level_for(4, 0), Quality.Level.SIMPLE)
-	assert_true(Quality.shadows(Quality.Level.HIGH))
-	assert_false(Quality.shadows(Quality.Level.BALANCED))
 	assert_false(Quality.msaa(Quality.Level.SAVER))
 	assert_lt(Quality.render_scale(Quality.Level.SAVER), Quality.render_scale(Quality.Level.HIGH))
+
+
+func test_lights_keep_tops_close_to_their_palette_colour() -> void:
+	var before: bool = Tokens.dark
+	for dark: bool in [false, true]:
+		Tokens.dark = dark
+		for with_fill: bool in [false, true]:
+			var sum: float = BoardPalette.ambient_energy(with_fill)
+			sum += BoardPalette.sun_energy() * sin(deg_to_rad(-BoardPalette.SUN_TURN.x))
+			if with_fill:
+				sum += BoardPalette.fill_energy() * sin(deg_to_rad(-BoardPalette.FILL_TURN.x))
+			assert_between(sum * MeshKit.SHADE_TOP, 0.92, 1.1, "dark %s, fill %s" % [dark, with_fill])
+	Tokens.dark = before
+
+
+func test_saver_drops_the_second_light() -> void:
+	assert_true(Quality.fill_light(Quality.Level.HIGH))
+	assert_true(Quality.fill_light(Quality.Level.BALANCED))
+	assert_false(Quality.fill_light(Quality.Level.SAVER))
+
+
+func _bump(v: SlipView) -> SlipBar:
+	for i: int in v.board.bars.size():
+		var at: int = SlipDescribe.blocker(v.board, i)
+		if at >= 0 and not v.board.bars[i].spin:
+			var blocker: SlipBar = v.board.bars[at]
+			v.call("_tap", i)
+			return blocker
+	return null
+
+
+func test_bump_lands_after_the_lunge_and_marks_the_blocker() -> void:
+	Tokens.reduce_motion = false
+	var v: SlipView = await _view(12)
+	var blocker: SlipBar = _bump(v)
+	assert_not_null(blocker)
+	assert_true((v.get("_shaken") as Dictionary).has(blocker))
+	assert_gt(float(v.get("_contact_t")), 0.0)
+	assert_eq((v.stage as SlipStage3D).live_particles(), 0)
+	v.call("_process", BarMotion.CONTACT + 0.001)
+	assert_lt(float(v.get("_contact_t")), 0.0)
+	assert_gt((v.stage as SlipStage3D).live_particles(), 0)
+	assert_true((v.get("_clock") as EffectsClock).is_stopped())
+
+
+func test_reduce_motion_bump_is_still() -> void:
+	Save.data["reduce_motion"] = 1
+	Tokens.reduce_motion = true
+	var v: SlipView = await _view(12)
+	assert_not_null(_bump(v))
+	assert_lt(float(v.get("_contact_t")), 0.0)
+	assert_eq((v.stage as SlipStage3D).live_particles(), 0)
+	assert_false((v.get("_clock") as EffectsClock).is_stopped())
+	Tokens.reduce_motion = false
+
+
+func test_particles_never_outgrow_the_pool() -> void:
+	Tokens.reduce_motion = false
+	var v: SlipView = await _view(12)
+	var st: SlipStage3D = v.stage
+	for k: int in 12:
+		st.call("_celebrate")
+	assert_lte(st.live_particles(), SlipStage3D.MAX_PARTICLES)
+	var before: int = st.node_count()
+	st.tick(0.016)
+	assert_eq(st.node_count(), before)

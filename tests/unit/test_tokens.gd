@@ -4,8 +4,11 @@ const TEXT_PAIRS: Array[Array] = [
 	["text", "bg"], ["text", "surface"], ["text", "surface_alt"],
 	["text_muted", "bg"], ["text_muted", "surface"],
 	["on_primary", "primary"],
+	["success", "bg"], ["success", "surface"], ["success", "surface_alt"],
+	["warn", "bg"], ["warn", "surface"], ["warn", "surface_alt"],
+	["gold_ink", "bg"], ["gold_ink", "surface"], ["gold_ink", "surface_alt"],
 ]
-const SHAPE_PAIRS: Array[Array] = [["success", "surface"], ["danger", "surface"], ["primary", "bg"], ["danger", "bg"]]
+const SHAPE_PAIRS: Array[Array] = [["success", "surface"], ["danger", "surface"], ["primary", "bg"], ["danger", "bg"], ["gold", "bg"], ["gold", "surface"], ["gold", "surface_alt"]]
 
 
 func after_each() -> void:
@@ -28,6 +31,16 @@ func test_light_colours_meet_contrast() -> void:
 
 func test_dark_colours_meet_contrast() -> void:
 	_check(true)
+
+
+func test_reduce_motion_never_speeds_things_up() -> void:
+	for seconds: float in [Tokens.FAST, Tokens.BASE, Tokens.SLOW]:
+		Tokens.reduce_motion = false
+		assert_eq(Tokens.t(seconds), seconds)
+		Tokens.reduce_motion = true
+		assert_gte(Tokens.t(seconds), seconds)
+		assert_gte(Tokens.t(seconds), Tokens.BASE)
+	Tokens.reduce_motion = false
 
 
 func test_both_palettes_have_the_same_roles() -> void:

@@ -2,6 +2,17 @@ class_name MeshKit
 extends RefCounted
 ## Meshes for the 3D board, built once in code and shared. Units are cells.
 ## Vertex colours carry painted shading (darker low down), so one material serves many pieces.
+## Meshes of the live board take a detail level: 0 smooth, 1 crisp, 2 plain silhouette.
+
+## Painted shade by height on pieces and frame, as shares of the full colour.
+const SHADE_FOOT: float = 0.46
+const SHADE_WALL: float = 0.74
+const SHADE_BEVEL: float = 0.9
+const SHADE_EDGE: float = 1.0
+const SHADE_TOP: float = 0.95
+## Steps per rounded corner, seen from above.
+const CORNER_STEPS: Array[int] = [4, 2, 2]
+const ROUND_SIDES: Array[int] = [28, 20, 16]
 
 static var _cache: Dictionary = {}
 
@@ -127,6 +138,331 @@ static func _rnorm(p: Vector4, a: float) -> Vector3:
 	return Vector3(cos(a) * p.z, p.w, sin(a) * p.z).normalized()
 
 
+# --- lofted meshes ----------------------------------------------------------
+
+## One closed loop of a loft. Loops of the same mesh have the same number of points.
+class Loop:
+	var pts: PackedVector3Array = PackedVector3Array()
+	var nrm: PackedVector3Array = PackedVector3Array()
+	var uv: PackedVector2Array = PackedVector2Array()
+	var col: Color = Color.WHITE
+
+
+## Rounded rectangle seen from above, half its half size; the first point is repeated at the end.
+## Returns corner centres and outward directions, so the outline can be grown or shrunk.
+static func _plan(half: Vector2, radius: float, steps: int) -> Array[PackedVector2Array]:
+	var mids: PackedVector2Array = PackedVector2Array()
+	var dirs: PackedVector2Array = PackedVector2Array()
+	var quadrants: Array[Vector2] = [Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1)]
+	for corner: int in 4:
+		for k: int in steps + 1:
+			mids.append(quadrants[corner] * (half - Vector2(radius, radius)))
+			dirs.append(Vector2.from_angle((corner + float(k) / steps) * PI * 0.5))
+	mids.append(mids[0])
+	dirs.append(dirs[0])
+	return [mids, dirs]
+
+
+## Circle in the same form as _plan().
+static func _round_plan(sides: int) -> Array[PackedVector2Array]:
+	var mids: PackedVector2Array = PackedVector2Array()
+	var dirs: PackedVector2Array = PackedVector2Array()
+	for i: int in sides + 1:
+		mids.append(Vector2.ZERO)
+		dirs.append(Vector2.from_angle(TAU * (i % sides) / sides))
+	return [mids, dirs]
+
+
+## Loop at height y, reach out from the corner centres. tilt is the normal: 0 sideways, 1 up, -1 down.
+static func _loop(plan: Array[PackedVector2Array], reach: float, y: float, tilt: float, col: Color) -> Loop:
+	var l: Loop = Loop.new()
+	l.col = col
+	for i: int in plan[0].size():
+		var d: Vector2 = plan[1][i]
+		var p: Vector2 = plan[0][i] + d * reach
+		l.pts.append(Vector3(p.x, y, p.y))
+		var flat: float = sqrt(maxf(1.0 - tilt * tilt, 0.0))
+		l.nrm.append(Vector3(d.x * flat, tilt, d.y * flat))
+		l.uv.append(p)
+	return l
+
+
+static func _loft(st: SurfaceTool, loops: Array[Loop]) -> void:
+	for k: int in loops.size() - 1:
+		var a: Loop = loops[k]
+		var b: Loop = loops[k + 1]
+		for i: int in a.pts.size() - 1:
+			_face(st, [a, a, b], [i, i + 1, i + 1])
+			_face(st, [a, b, b], [i, i + 1, i])
+
+
+## Flat lid over a loop.
+static func _lid(st: SurfaceTool, l: Loop) -> void:
+	for i: int in range(1, l.pts.size() - 2):
+		_face(st, [l, l, l], [0, i, i + 1])
+
+
+## One triangle between loop points, wound for the side its normals point to. Empty ones are skipped.
+static func _face(st: SurfaceTool, loops: Array[Loop], at: Array[int]) -> void:
+	var p0: Vector3 = loops[0].pts[at[0]]
+	var cross: Vector3 = (loops[1].pts[at[1]] - p0).cross(loops[2].pts[at[2]] - p0)
+	if cross.length_squared() < 0.0000000001:
+		return
+	var n: Vector3 = loops[0].nrm[at[0]] + loops[1].nrm[at[1]] + loops[2].nrm[at[2]]
+	var order: Array[int] = [0, 1, 2]
+	if cross.dot(n) > 0.0:
+		order = [0, 2, 1]
+	for k: int in order:
+		var l: Loop = loops[k]
+		st.set_normal(l.nrm[at[k]])
+		st.set_color(l.col)
+		st.set_uv(l.uv[at[k]])
+		st.add_vertex(l.pts[at[k]])
+
+
+static func _grey(v: float, mask: float = 0.0) -> Color:
+	return Color(v, v, v, mask)
+
+
+static func _finish(st: SurfaceTool, key: String) -> ArrayMesh:
+	st.index()
+	var mesh: ArrayMesh = st.commit()
+	_cache[key] = mesh
+	return mesh
+
+
+## Profile shared by bars and pucks: dark foot, straight wall, soft chamfer, bright top edge, flat top.
+## Alpha marks the top edge, which the wood shader lights up for a highlighted piece.
+static func _toy(plan: Array[PackedVector2Array], radius: float, height: float, bevel: float, detail: int, key: String) -> ArrayMesh:
+	var h: float = height * 0.5
+	var loops: Array[Loop] = []
+	if detail < 2:
+		loops.append(_loop(plan, radius - 0.025, -h, -0.5, _grey(SHADE_FOOT)))
+		loops.append(_loop(plan, radius, -h + 0.04, 0.0, _grey(SHADE_FOOT + 0.06)))
+	else:
+		loops.append(_loop(plan, radius, -h, 0.0, _grey(SHADE_FOOT)))
+	loops.append(_loop(plan, radius, h - bevel, 0.0, _grey(SHADE_WALL)))
+	if detail == 0:
+		var c: float = bevel * (1.0 - sqrt(0.5))
+		loops.append(_loop(plan, radius - c, h - c, sqrt(0.5), _grey(SHADE_BEVEL, 0.6)))
+	loops.append(_loop(plan, radius - bevel, h, 1.0, _grey(SHADE_EDGE, 1.0)))
+	if detail < 2:
+		loops.append(_loop(plan, radius - bevel - 0.055, h, 1.0, _grey(SHADE_TOP, 0.0)))
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_loft(st, loops)
+	_lid(st, loops[loops.size() - 1])
+	var under: Loop = _loop(plan, radius - 0.025, -h, -1.0, _grey(SHADE_FOOT))
+	_lid(st, under)
+	return _finish(st, key)
+
+
+## Wooden bar centred on the origin.
+static func bar(box: Vector3, detail: int) -> ArrayMesh:
+	var key: String = "bar%s|%d" % [box, detail]
+	if _cache.has(key):
+		return _cache[key]
+	var radius: float = 0.16
+	return _toy(_plan(Vector2(box.x, box.z) * 0.5, radius, CORNER_STEPS[detail]), radius, box.y, 0.07 if detail < 2 else 0.05, detail, key)
+
+
+## Round turning piece.
+static func puck(radius: float, height: float, detail: int) -> ArrayMesh:
+	var key: String = "puck%.3f|%.3f|%d" % [radius, height, detail]
+	if _cache.has(key):
+		return _cache[key]
+	return _toy(_round_plan(ROUND_SIDES[detail]), radius, height, 0.06, detail, key)
+
+
+## The wooden tray around a bed of w by d: one closed rail with round corners.
+## UV runs along and across the rail, so the grain follows the wood round the corners.
+static func tray(w: float, d: float, rail: float, top: float, foot: float, detail: int) -> ArrayMesh:
+	var key: String = "tray%.2f|%.2f|%.2f|%.2f|%.2f|%d" % [w, d, rail, top, foot, detail]
+	if _cache.has(key):
+		return _cache[key]
+	var steps: int = [6, 4, 3][detail]
+	var round_out: float = 0.34
+	var round_in: float = 0.12
+	var bevel: float = 0.09
+	var out: Array[PackedVector2Array] = _plan(Vector2(w * 0.5 + rail, d * 0.5 + rail), round_out, steps)
+	var inn: Array[PackedVector2Array] = _plan(Vector2(w * 0.5, d * 0.5), round_in, steps)
+	var c: float = bevel * (1.0 - sqrt(0.5))
+	var loops: Array[Loop] = [
+		_loop(out, round_out - 0.05, foot, -0.4, _grey(0.42)),
+		_loop(out, round_out, foot + 0.07, 0.0, _grey(0.5)),
+		_loop(out, round_out, top - bevel, 0.0, _grey(0.72)),
+		_loop(out, round_out - c, top - c, sqrt(0.5), _grey(0.9)),
+		_loop(out, round_out - bevel, top, 1.0, _grey(1.0)),
+		_loop(out, round_out - bevel - 0.05, top, 1.0, _grey(0.94)),
+		_loop(inn, round_in + 0.09, top, 1.0, _grey(0.94)),
+		_loop(inn, round_in + 0.05, top, 1.0, _grey(1.0)),
+		_loop(inn, round_in, top - 0.05, 0.0, _grey(0.78)),
+		_loop(inn, round_in, 0.0, 0.0, _grey(0.45)),
+	]
+	# Inside walls face the bed.
+	for k: int in [7, 8, 9]:
+		for i: int in loops[k].nrm.size():
+			var n: Vector3 = loops[k].nrm[i]
+			loops[k].nrm[i] = Vector3(-n.x, n.y, -n.z)
+	var along: float = 0.0
+	for i: int in loops[2].pts.size():
+		if i > 0:
+			along += loops[2].pts[i].distance_to(loops[2].pts[i - 1])
+		var across: float = 0.0
+		for k: int in loops.size():
+			if k > 0:
+				across += loops[k].pts[i].distance_to(loops[k - 1].pts[i])
+			loops[k].uv[i] = Vector2(along, minf(across, 1.2))
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_loft(st, loops)
+	return _finish(st, key)
+
+
+## Felt bed of a tray, at y = 0. The painted edge is the shade the rail throws on the felt:
+## deep along the back and left rails, thin along the other two.
+static func bed(w: float, d: float) -> ArrayMesh:
+	var key: String = "bed%.2f|%.2f" % [w, d]
+	if _cache.has(key):
+		return _cache[key]
+	var xs: Array[float] = [-w * 0.5, -w * 0.5 + 0.1, -w * 0.5 + 0.34, w * 0.5 - 0.14, w * 0.5]
+	var zs: Array[float] = [-d * 0.5, -d * 0.5 + 0.1, -d * 0.5 + 0.38, d * 0.5 - 0.14, d * 0.5]
+	var shade_x: Array[float] = [0.6, 0.8, 1.0, 1.0, 0.8]
+	var shade_z: Array[float] = [0.52, 0.72, 1.0, 1.0, 0.8]
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i: int in 4:
+		for j: int in 4:
+			for c: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+				st.set_normal(Vector3.UP)
+				st.set_color(_grey(minf(shade_x[i + c.x], shade_z[j + c.y]), 1.0))
+				st.add_vertex(Vector3(xs[i + c.x], 0.0, zs[j + c.y]))
+	return _finish(st, key)
+
+
+## Pressed square in the felt: shaded under its back edge, lit on its front lip.
+static func dent(side: float, radius: float, detail: int) -> ArrayMesh:
+	var key: String = "dent%.3f|%.3f|%d" % [side, radius, detail]
+	if _cache.has(key):
+		return _cache[key]
+	var plan: Array[PackedVector2Array] = _plan(Vector2(side, side) * 0.5, radius, [3, 2, 2][detail])
+	var rim: Loop = _loop(plan, radius, 0.0, 1.0, Color.WHITE)
+	var inner: Loop = _loop(plan, radius - 0.07, 0.0, 1.0, _grey(0.93, 1.0))
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i: int in rim.pts.size() - 1:
+		for v: Array in [[rim, i], [rim, i + 1], [inner, i + 1], [rim, i], [inner, i + 1], [inner, i]]:
+			var l: Loop = v[0]
+			var at: int = v[1]
+			var tone: float = 0.93
+			if l == rim:
+				tone = 0.87 + 0.13 * plan[1][at].y - 0.04 * maxf(-plan[1][at].x, 0.0)
+			st.set_normal(Vector3.UP)
+			st.set_color(_grey(tone, 1.0))
+			st.set_uv(l.uv[at])
+			st.add_vertex(l.pts[at])
+	_lid(st, inner)
+	return _finish(st, key)
+
+
+## Soft contact shadow: solid under a box of half size half, fading out over spread.
+## UV.x is the distance from the edge, so the shadow shader can stretch it or make it round.
+static func soft_plate(half: Vector2, radius: float, spread: float, detail: int) -> ArrayMesh:
+	var key: String = "soft%s|%.3f|%.3f|%d" % [half, radius, spread, detail]
+	if _cache.has(key):
+		return _cache[key]
+	var plan: Array[PackedVector2Array] = _plan(half, radius, [3, 3, 2][detail])
+	var steps: Array[Vector2] = [Vector2(-0.05, 1.0), Vector2(spread * 0.4, 0.5), Vector2(spread, 0.0)]
+	if detail == 2:
+		steps = [Vector2(-0.05, 1.0), Vector2(spread, 0.0)]
+	var loops: Array[Loop] = []
+	for s: Vector2 in steps:
+		var l: Loop = _loop(plan, radius + s.x, 0.0, 1.0, Color(1, 1, 1, s.y))
+		for i: int in l.uv.size():
+			l.uv[i] = Vector2(s.x, 0.0)
+		loops.append(l)
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_loft(st, loops)
+	_lid(st, loops[0])
+	return _finish(st, key)
+
+
+## Soft round puff of radius 1, facing up: solid in the middle, clear at the edge.
+static func puff() -> ArrayMesh:
+	if _cache.has("puff"):
+		return _cache["puff"]
+	var plan: Array[PackedVector2Array] = _round_plan(14)
+	var loops: Array[Loop] = [
+		_loop(plan, 0.35, 0.0, 1.0, Color(1, 1, 1, 0.85)),
+		_loop(plan, 0.7, 0.0, 1.0, Color(1, 1, 1, 0.4)),
+		_loop(plan, 1.0, 0.0, 1.0, Color(1, 1, 1, 0.0)),
+	]
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_loft(st, loops)
+	_lid(st, loops[0])
+	return _finish(st, "puff")
+
+
+## Low dome of radius 1 for eyes and pupils; scale it flat.
+static func dome(detail: int) -> ArrayMesh:
+	var key: String = "dome%d" % detail
+	if _cache.has(key):
+		return _cache[key]
+	var plan: Array[PackedVector2Array] = _round_plan([14, 10, 8][detail])
+	var loops: Array[Loop] = [
+		_loop(plan, 1.0, 0.0, 0.3, Color(0.8, 0.8, 0.84)),
+		_loop(plan, 0.8, 0.6, 0.8, Color.WHITE),
+	]
+	if detail == 0:
+		loops.append(_loop(plan, 0.45, 0.9, 0.95, Color.WHITE))
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_loft(st, loops)
+	_lid(st, loops[loops.size() - 1])
+	return _finish(st, key)
+
+
+## Flat ring around the outline of a piece. The outline shader pushes the outer edge (UV.x 1)
+## out along its normal.
+static func band(plan: Array[PackedVector2Array], radius: float, key: String) -> ArrayMesh:
+	if _cache.has(key):
+		return _cache[key]
+	var inner: Loop = _loop(plan, radius - 0.05, 0.0, 0.0, Color.WHITE)
+	var outer: Loop = _loop(plan, radius, 0.0, 0.0, Color.WHITE)
+	for i: int in inner.uv.size():
+		inner.uv[i] = Vector2.ZERO
+		outer.uv[i] = Vector2.RIGHT
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_loft(st, [inner, outer])
+	return _finish(st, key)
+
+
+static func bar_band(box: Vector3, detail: int) -> ArrayMesh:
+	return band(_plan(Vector2(box.x, box.z) * 0.5, 0.16, CORNER_STEPS[detail]), 0.16, "band%s|%d" % [box, detail])
+
+
+static func puck_band(radius: float, detail: int) -> ArrayMesh:
+	return band(_round_plan(ROUND_SIDES[detail]), radius, "band%.3f|%d" % [radius, detail])
+
+
+## Adds a copy of a mesh with its vertex colours multiplied by col, to bake several parts into one.
+static func append_tinted(st: SurfaceTool, mesh: Mesh, xf: Transform3D, col: Color) -> void:
+	for s: int in mesh.get_surface_count():
+		var arr: Array = mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+		var order: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(verts.size()))
+		var turn: Basis = xf.basis.inverse().transposed()
+		for i: int in order:
+			st.set_normal((turn * norms[i]).normalized())
+			st.set_color(col * cols[i] if not cols.is_empty() else col)
+			st.add_vertex(xf * verts[i])
+
+
 ## A flat polygon (x, z) raised by height from y = 0. Convex polygons only.
 static func extrude(poly: PackedVector2Array, height: float, key: String = "") -> ArrayMesh:
 	if key != "" and _cache.has(key):
@@ -170,33 +506,24 @@ static func _tri(st: SurfaceTool, pts: Array[Vector3], n: Vector3, col: Color) -
 		st.add_vertex(pts[k])
 
 
-## A raised line through points (x, z), width wide: one box per segment.
-static func ribbon(points: PackedVector2Array, width: float, height: float, key: String) -> ArrayMesh:
-	if _cache.has(key):
-		return _cache[key]
+## Chevron pointing +X, for the trailing cells of a bar: two mitred arms.
+static func chevron() -> ArrayMesh:
+	if _cache.has("chevron"):
+		return _cache["chevron"]
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i: int in points.size() - 1:
-		var a: Vector2 = points[i]
-		var b: Vector2 = points[i + 1]
-		var along: Vector2 = (b - a).normalized()
-		var side: Vector2 = Vector2(-along.y, along.x) * width * 0.5
-		a -= along * width * 0.3
-		b += along * width * 0.3
-		_add_prism(st, PackedVector2Array([a + side, b + side, b - side, a - side]), height)
-	var mesh: ArrayMesh = st.commit()
-	_cache[key] = mesh
-	return mesh
+	for side: float in [-1.0, 1.0]:
+		_add_prism(st, PackedVector2Array([Vector2(0.12, 0.0), Vector2(-0.05, 0.19 * side), Vector2(-0.115, 0.125 * side), Vector2(0.0, 0.0)]), 0.025)
+	return _finish(st, "chevron")
 
 
-## Chevron pointing +X, for the trailing cells of a bar.
-static func chevron() -> ArrayMesh:
-	return ribbon(PackedVector2Array([Vector2(-0.09, -0.15), Vector2(0.08, 0.0), Vector2(-0.09, 0.15)]), 0.06, 0.025, "chevron")
-
-
-## Nose wedge pointing +X.
+## Arrowhead pointing +X with soft corners. Its tip stays on the flat top of a bar.
 static func nose() -> ArrayMesh:
-	return extrude(PackedVector2Array([Vector2(0.09, 0.0), Vector2(-0.07, 0.11), Vector2(-0.07, -0.11)]), 0.035, "nose")
+	var pts: PackedVector2Array = PackedVector2Array()
+	for corner: Vector3 in [Vector3(0.07, 0.0, 0.0), Vector3(-0.085, 0.13, TAU / 3.0), Vector3(-0.085, -0.13, -TAU / 3.0)]:
+		for k: int in 3:
+			pts.append(Vector2(corner.x, corner.y) + Vector2.from_angle(corner.z + (k - 1) * 0.8) * 0.025)
+	return extrude(pts, 0.035, "nose")
 
 
 ## Carved turning arrow on a round piece, pointing +X at its tip.
@@ -204,9 +531,9 @@ static func turn_arrow() -> ArrayMesh:
 	if _cache.has("turn_arrow"):
 		return _cache["turn_arrow"]
 	var pts: PackedVector2Array = PackedVector2Array()
-	var r: float = 0.27
-	var a0: float = PI * 0.35
-	var a1: float = a0 + PI * 1.3
+	var r: float = 0.29
+	var a0: float = PI * 0.42
+	var a1: float = a0 + PI * 1.08
 	for i: int in 13:
 		var a: float = lerpf(a0, a1, i / 12.0)
 		pts.append(Vector2(cos(a), sin(a)) * r)
@@ -215,7 +542,7 @@ static func turn_arrow() -> ArrayMesh:
 	for i: int in pts.size() - 1:
 		var a: Vector2 = pts[i]
 		var b: Vector2 = pts[i + 1]
-		var side: Vector2 = Vector2(-(b - a).normalized().y, (b - a).normalized().x) * 0.025
+		var side: Vector2 = Vector2(-(b - a).normalized().y, (b - a).normalized().x) * 0.03
 		_add_prism(st, PackedVector2Array([a + side, b + side, b - side, a - side]), 0.02)
 	var tip_dir: Vector2 = Vector2(cos(a1 + PI * 0.5), sin(a1 + PI * 0.5))
 	var tip: Vector2 = pts[pts.size() - 1]
@@ -231,27 +558,33 @@ static func mark(dir: int) -> Mesh:
 	var key: String = "mark%d" % dir
 	if _cache.has(key):
 		return _cache[key]
-	var m: Mesh
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	match dir:
 		0:
-			m = ribbon(PackedVector2Array([Vector2(-0.05, 0.0), Vector2(0.05, 0.0)]), 0.03, 0.02, "mark_dash")
+			_add_prism(st, PackedVector2Array([Vector2(0.085, 0.03), Vector2(-0.085, 0.03), Vector2(-0.085, -0.03), Vector2(0.085, -0.03)]), 0.02)
 		1:
-			m = chamfer_cylinder(0.035, 0.03, 0.01, 10, 0.0)
+			_add_prism(st, _circle(0.06, 10), 0.02)
 		2:
-			var t: TorusMesh = TorusMesh.new()
-			t.inner_radius = 0.025
-			t.outer_radius = 0.045
-			t.rings = 12
-			t.ring_segments = 6
-			m = t
+			var outer: PackedVector2Array = _circle(0.074, 12)
+			var inner: PackedVector2Array = _circle(0.036, 12)
+			for i: int in 12:
+				var j: int = (i + 1) % 12
+				for tri: Array[Vector2] in [[outer[i], outer[j], inner[j]] as Array[Vector2], [outer[i], inner[j], inner[i]] as Array[Vector2]]:
+					_tri(st, [Vector3(tri[0].x, 0.02, tri[0].y), Vector3(tri[1].x, 0.02, tri[1].y), Vector3(tri[2].x, 0.02, tri[2].y)], Vector3.UP, Color.WHITE)
 		_:
-			m = ribbon(PackedVector2Array([Vector2(-0.045, -0.045), Vector2(0.045, 0.045)]), 0.025, 0.02, "mark_x1")
-			var st: SurfaceTool = SurfaceTool.new()
-			st.append_from(m, 0, Transform3D.IDENTITY)
-			st.append_from(m, 0, Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO))
-			m = st.commit()
-	_cache[key] = m
-	return m
+			for turn: float in [PI * 0.25, -PI * 0.25]:
+				var along: Vector2 = Vector2.from_angle(turn) * 0.082
+				var side: Vector2 = along.orthogonal().normalized() * 0.025
+				_add_prism(st, PackedVector2Array([along + side, -along + side, -along - side, along - side]), 0.02)
+	return _finish(st, key)
+
+
+static func _circle(radius: float, sides: int) -> PackedVector2Array:
+	var pts: PackedVector2Array = PackedVector2Array()
+	for i: int in sides:
+		pts.append(Vector2.from_angle(TAU * i / sides) * radius)
+	return pts
 
 
 ## Thin square with rounded corners, side long, for sockets in the felt and path tiles.
@@ -270,19 +603,6 @@ static func rounded_plate(side: float, radius: float, height: float) -> ArrayMes
 	var mesh: ArrayMesh = extrude(poly, height)
 	_cache[key] = mesh
 	return mesh
-
-
-## Low sphere for eyes and pupils.
-static func ball() -> Mesh:
-	if _cache.has("ball"):
-		return _cache["ball"]
-	var s: SphereMesh = SphereMesh.new()
-	s.radius = 1.0
-	s.height = 2.0
-	s.radial_segments = 8
-	s.rings = 3
-	_cache["ball"] = s
-	return s
 
 
 ## Flat quad on the XZ plane, 1x1, for blob shadows and path tiles.
