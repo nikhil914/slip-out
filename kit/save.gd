@@ -16,6 +16,7 @@ const SETTINGS: Dictionary = {
 	"reduce_motion": -1,
 	"aid": false,
 	"left_handed": false,
+	"tap_twice": false,
 	"graphics": 0,
 	"shake": 2,
 	"graphics_auto": 0,

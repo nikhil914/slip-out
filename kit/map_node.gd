@@ -6,6 +6,7 @@ enum Kind { LOCKED, OPEN, CURRENT, CLEARED, PERFECT }
 
 var number: int = 1
 var stars: int = 0
+var hard: bool = false
 var kind: Kind = Kind.OPEN
 var _t: float = 0.0
 
@@ -30,14 +31,17 @@ func _process(delta: float) -> void:
 
 
 func describe() -> String:
+	var title: String = "Level %d" % number
+	if hard:
+		title += ", " + Strings.HARD.to_lower()
 	match kind:
 		Kind.LOCKED:
-			return "Level %d, %s" % [number, Strings.LOCKED.to_lower()]
+			return "%s, %s" % [title, Strings.LOCKED.to_lower()]
 		Kind.CURRENT:
-			return "Level %d, next to play" % number
+			return "%s, next to play" % title
 		Kind.CLEARED, Kind.PERFECT:
-			return "Level %d, %d of 3 stars" % [number, stars]
-	return "Level %d" % number
+			return "%s, %d of 3 stars" % [title, stars]
+	return title
 
 
 func _draw() -> void:
@@ -77,5 +81,16 @@ func _draw() -> void:
 			var ring2: PackedVector2Array = pts.duplicate()
 			ring2.append(pts[0])
 			draw_polyline(ring2, Tokens.c("gold_ink") if i < stars else Tokens.c("outline"), 2.0, true)
+	if hard:
+		_draw_tag(c + Vector2(0, -r), font)
 	if has_focus(true):
 		draw_arc(c, r + Tokens.dp(5), 0, TAU, 48, Tokens.c("text"), Tokens.dp(2), true)
+
+
+## A small "Hard" tag over the top edge of the circle.
+func _draw_tag(at: Vector2, font: Font) -> void:
+	var fs: int = int(Tokens.dp(11))
+	var w: float = font.get_string_size(Strings.HARD, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var box: Rect2 = Rect2(at + Vector2(-w * 0.5 - Tokens.dp(6), -Tokens.dp(2)), Vector2(w + Tokens.dp(12), Tokens.dp(16)))
+	draw_style_box(Ui.box(Tokens.c("danger"), 8.0, 0.0), box)
+	draw_string(font, Vector2(at.x - w * 0.5, box.get_center().y + fs * 0.35), Strings.HARD, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Tokens.c("surface"))

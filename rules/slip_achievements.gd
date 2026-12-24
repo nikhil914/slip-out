@@ -1,6 +1,6 @@
 class_name SlipAchievements
 extends RefCounted
-## Fifteen local trophies, most in tiers, a few for skill. None for logging in or time spent.
+## Local trophies, most in tiers, a few for skill. None for logging in or time spent.
 
 const LIST: Array[Dictionary] = [
 	{"id": "slide100", "stat": "slid", "target": 100},
@@ -18,11 +18,18 @@ const LIST: Array[Dictionary] = [
 	{"id": "streak7", "stat": "best_streak", "target": 7},
 	{"id": "worlds", "stat": "worlds", "target": 5},
 	{"id": "big_clean", "stat": "big_clean", "target": 1},
+	{"id": "levels75", "stat": "cleared", "target": 75},
+	{"id": "levels150", "stat": "cleared", "target": 150},
+	{"id": "flow200", "stat": "best_flow", "target": 200},
+	{"id": "endless10", "stat": "endless", "target": 10},
+	{"id": "endless25", "stat": "endless", "target": 25},
+	{"id": "month1", "stat": "months", "target": 1},
+	{"id": "month3", "stat": "months", "target": 3},
 ]
 
 
-## Values the trophies read, from the stats, the star list and the daily record.
-static func values(stats: Dictionary, stars: PackedInt32Array, daily: Dictionary) -> Dictionary:
+## Values the trophies read, from the stats, the star list, the daily record and the best endless run.
+static func values(stats: Dictionary, stars: PackedInt32Array, daily: Dictionary, endless_best: int = 0) -> Dictionary:
 	var s: Dictionary = SlipStats.normalised(stats)
 	var cleared: int = 0
 	var perfect: int = 0
@@ -46,6 +53,9 @@ static func values(stats: Dictionary, stars: PackedInt32Array, daily: Dictionary
 		"best_streak": int(dm["best"]),
 		"worlds": worlds,
 		"big_clean": int(s["big_clean"]),
+		"best_flow": int(s["best_flow"]),
+		"endless": endless_best,
+		"months": (dm.get("months", {}) as Dictionary).size(),
 	}
 
 

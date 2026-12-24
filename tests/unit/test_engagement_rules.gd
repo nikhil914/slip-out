@@ -1,5 +1,5 @@
 extends GutTest
-## Streak freezes, daily goals, looks, stats, trophies and personal bests.
+## Streak freezes, daily goals, looks, stats, trophies and the no-bump run.
 
 
 func _day(base: String, add: int) -> String:
@@ -194,14 +194,14 @@ func test_stats_count_and_pick_a_favourite() -> void:
 	assert_eq(SlipStats.normalised({"slid": "7"})["slid"], 7)
 
 
-func test_fifteen_trophies_none_for_showing_up() -> void:
-	assert_eq(SlipAchievements.LIST.size(), 15)
+func test_trophies_none_for_showing_up() -> void:
+	assert_eq(SlipAchievements.LIST.size(), 22)
 	var ids: Dictionary = {}
 	for a: Dictionary in SlipAchievements.LIST:
 		ids[a["id"]] = true
 		assert_false(str(a["stat"]) in ["opens", "time", "logins"])
 		assert_true(Strings.TROPHIES.has(a["id"]), a["id"])
-	assert_eq(ids.size(), 15)
+	assert_eq(ids.size(), 22)
 	var stars: PackedInt32Array = PackedInt32Array()
 	stars.resize(30)
 	stars.fill(3)
@@ -212,10 +212,14 @@ func test_fifteen_trophies_none_for_showing_up() -> void:
 	assert_false(done.has("slide1000"))
 
 
-func test_personal_best_keeps_the_fewest_taps() -> void:
-	assert_true(SlipBest.is_better({}, 20, false))
-	var b: Dictionary = SlipBest.merged({}, 20, false)
-	assert_false(SlipBest.is_better(b, 22, false))
-	assert_true(SlipBest.is_better(b, 22, true))
-	assert_true(SlipBest.is_better(b, 18, false))
-	assert_eq(SlipBest.merged(b, 22, true), {"taps": 20, "clean": true})
+func test_no_bump_run_goes_on_across_boards() -> void:
+	var s: Dictionary = SlipStats.normalised({"best_combo": 9})
+	assert_eq(int(s["best_flow"]), 9)
+	for k: int in 12:
+		s = SlipStats.flow(s, false)
+	s = SlipStats.win(s, 0, 0, 30)
+	s = SlipStats.flow(s, false)
+	assert_eq(int(s["flow"]), 13)
+	s = SlipStats.flow(s, true)
+	assert_eq(int(s["flow"]), 0)
+	assert_eq(int(s["best_flow"]), 13)

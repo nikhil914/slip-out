@@ -1,14 +1,15 @@
 class_name Engage
 extends RefCounted
-## Daily play on top of the save: streak with freezes, daily goals, looks, stats,
-## trophies, personal bests and the one-time hint offer after three losses.
+## Daily play on top of the save: streak with freezes, month calendar, daily goals, looks,
+## stats, trophies, the no-bump run, the endless run and the help after losses.
 ## Save keys (all with defaults, so 1.1 saves load unchanged): "daily" (extended),
-## "goals", "goal_sets", "stats", "best", "fails", "relief", "look", "last_open".
+## "goals", "goal_sets", "stats", "endless", "fails", "relief", "look", "last_open".
 
 const SPIN_LEVEL: int = 12
 const RELIEF_AFTER: int = 3
+const EXTRA_HEART_AFTER: int = 2
 
-static var level_count: int = 30
+static var level_count: int = 150
 ## Goals finished during play since the last results sheet.
 static var session_goals: Array[String] = []
 static var session_all: bool = false
@@ -103,17 +104,19 @@ static func note(kind: String, value: int) -> void:
 			_goal("spin", 1)
 		"bump":
 			s = SlipStats.add(s, "bumps")
+	if kind == "slide" or kind == "bump":
+		s = SlipStats.flow(s, kind == "bump")
 	Save.put("stats", s)
 
 
-## Values before a result, so the sheet can say what is new.
+## Values when a board starts, so the sheet can say what is new.
 static func snapshot() -> Dictionary:
-	return {"trophies": SlipAchievements.values(stats(), stars(), daily()), "looks": looks_progress()}
+	return {"trophies": SlipAchievements.values(stats(), stars(), daily(), int(endless()["best"])), "looks": looks_progress(), "best_flow": int(stats()["best_flow"])}
 
 
-## Records a finished board. key is "L4", "D2026-12-19" or "P2026-12-18".
+## Records a finished board. key is "L4", "D2026-12-19", "C2026-12-18", "P2026-12-18" or "E123-4-3".
 static func finish(key: String, won: bool, star_count: int, info: Dictionary, before: Dictionary) -> Dictionary:
-	var out: Dictionary = {"best": -1, "new_best": false, "clean": false}
+	var out: Dictionary = {}
 	var bumps: int = int(info.get("bumps", 0))
 	var hints: int = int(info.get("hints", 0))
 	if key.begins_with("L"):
@@ -126,21 +129,16 @@ static func finish(key: String, won: bool, star_count: int, info: Dictionary, be
 			_goal("level", 1)
 		if bumps == 0:
 			_goal("clean", 1)
-		if star_count >= 3:
+		if star_count >= 3 and not key.begins_with("E"):
 			_goal("perfect", 1)
 		if hints == 0:
 			_goal("nohint", 1)
 		if key.begins_with("D"):
 			_goal("daily", 1)
-		if key.begins_with("L") and info.has("taps"):
-			var all: Dictionary = (Save.get_value("best", {}) as Dictionary).duplicate()
-			var old: Dictionary = all.get(key, {})
-			var taps: int = int(info["taps"])
-			out["new_best"] = not old.is_empty() and SlipBest.is_better(old, taps, bumps == 0)
-			all[key] = SlipBest.merged(old, taps, bumps == 0)
-			Save.put("best", all)
-			out["best"] = int((all[key] as Dictionary)["taps"])
-			out["clean"] = bool((all[key] as Dictionary)["clean"])
+	var st: Dictionary = stats()
+	out["flow"] = int(st["flow"])
+	out["best_flow"] = int(st["best_flow"])
+	out["new_flow"] = int(st["best_flow"]) > int(before.get("best_flow", 0)) and int(before.get("best_flow", 0)) > 0
 	out["goals"] = session_goals.duplicate()
 	out["goals_all"] = session_all
 	session_goals.clear()
@@ -157,16 +155,26 @@ static func finish_daily(day: String, star_count: int) -> Dictionary:
 	var done: Dictionary = d.get("stars", {})
 	done[day] = maxi(int(done.get(day, 0)), star_count)
 	d["stars"] = _trim(done, day)
+	d = SlipCalendar.note_month(d, SlipCalendar.month_of(day))
 	Save.put("daily", d)
 	return d
 
 
-## Keeps 60 days of daily results.
+## Records a missed day of this month cleared later. The streak and day count do not change.
+static func finish_catch_up(day: String, star_count: int) -> Dictionary:
+	var d: Dictionary = SlipCalendar.catch_up(daily(), day, star_count)
+	d["caught"] = _trim(d["caught"], today())
+	d = SlipCalendar.note_month(d, SlipCalendar.month_of(day))
+	Save.put("daily", d)
+	return d
+
+
+## Keeps 70 days of daily results, enough for this month and the last one.
 static func _trim(done: Dictionary, day: String) -> Dictionary:
 	var keep: Dictionary = {}
 	var now: int = SlipDaily.day_number(day)
 	for k: Variant in done:
-		if now - SlipDaily.day_number(str(k)) < 60:
+		if now - SlipDaily.day_number(str(k)) < 70:
 			keep[k] = done[k]
 	return keep
 
@@ -194,13 +202,21 @@ static func days_away() -> int:
 	return maxi(SlipDaily.day_number(now) - SlipDaily.day_number(last), 0)
 
 
-## The 7 days before today, newest first.
-static func past_days() -> Array[String]:
-	var out: Array[String] = []
-	var n: int = SlipDaily.day_number(today())
-	for k: int in range(1, 8):
-		out.append(SlipDaily.key_for(Time.get_date_dict_from_unix_time((n - k) * 86400)))
-	return out
+## One heart more on a level lost twice in a row. Holds until the level is cleared.
+static func extra_heart(key: String) -> bool:
+	return key.begins_with("L") and int((Save.get_value("fails", {}) as Dictionary).get(key, 0)) >= EXTRA_HEART_AFTER
+
+
+static func endless() -> Dictionary:
+	return SlipEndless.normalised(Save.get_value("endless", {}))
+
+
+## Endless opens after as many cleared levels as the first world has.
+static func endless_open() -> bool:
+	var n: int = 0
+	for v: int in stars():
+		n += 1 if v > 0 else 0
+	return n >= SlipEndless.UNLOCK
 
 
 static func look_need(id: String) -> String:
