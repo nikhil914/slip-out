@@ -53,7 +53,7 @@ func test_returning_player_sees_home_with_extras() -> void:
 	for b: Node in main.find_children("*", "Button", true, false):
 		labels += str((b as Button).accessibility_name) + "|" + (b as Button).text + "\n"
 	assert_string_contains(labels, Strings.GOALS_TITLE)
-	assert_string_contains(labels, Strings.DAILY)
+	assert_string_contains(labels, Strings.WEEKEND if SlipDaily.is_weekend(SlipDaily.today_key()) else Strings.DAILY)
 	assert_string_contains(labels, Strings.LOOKS)
 
 
