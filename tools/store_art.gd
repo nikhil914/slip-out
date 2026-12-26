@@ -1,6 +1,6 @@
 extends Node
-## Draws the launcher icon layers in icon/ and the Play graphics in docs/store/graphics/
-## from the same meshes and colours as the 3D board.
+## Builds the launcher icon layers in icon/ and the Play graphics in docs/store/graphics/
+## from the pictures in art/ and the meshes and colours of the 3D board.
 ## Run: xvfb-run godot --path . --rendering-driver opengl3 res://tools/store_art.tscn
 
 const GRAPHICS: String = "res://docs/store/graphics/"
@@ -10,6 +10,7 @@ const RIGHT: int = 1
 const FELT_WORLD: int = 0
 ## Board units across the icon layers. The block comes out about 49 dp wide; the guide asks for 48 to 66.
 const ICON_SPAN: float = 1.9
+const ICON_BLOCK: String = "res://art/icon-block.png"
 
 var _wood: Shader
 var _plain: StandardMaterial3D
@@ -34,13 +35,16 @@ func _icon() -> void:
 	var back: Image = await _render(Vector2i(432, 432), ICON_SPAN, false, func(root: Node3D) -> void: _felt_grid(root))
 	back.save_png("res://icon/background.png")
 	# The launcher may crop everything outside the middle 264 px, so the block stays inside it.
-	var front: Image = await _render(Vector2i(432, 432), ICON_SPAN, true, func(root: Node3D) -> void: _icon_block(root))
+	var front: Image = await _render(Vector2i(432, 432), ICON_SPAN, true, func(root: Node3D) -> void: _icon_shadow(root))
+	_add_block(front, ICON_SPAN)
 	front.save_png("res://icon/foreground.png")
 	_monochrome().save_png("res://icon/monochrome.png")
 	# Launchers show about the middle 288 px of the layers; the flat icons use the same crop.
-	var full: Image = await _render(Vector2i(512, 512), ICON_SPAN * 288.0 / 432.0, false, func(root: Node3D) -> void:
+	var span: float = ICON_SPAN * 288.0 / 432.0
+	var full: Image = await _render(Vector2i(512, 512), span, false, func(root: Node3D) -> void:
 		_felt_grid(root)
-		_icon_block(root))
+		_icon_shadow(root))
+	_add_block(full, span)
 	full.save_png(GRAPHICS + "icon-512.png")
 	var small: Image = full.duplicate()
 	small.resize(192, 192, Image.INTERPOLATE_LANCZOS)
@@ -48,16 +52,22 @@ func _icon() -> void:
 	small.save_png("res://icon/icon_192.png")
 
 
-func _icon_block(root: Node3D) -> void:
-	# A little lower than centre, because the camera also sees the front of the block.
-	var at: Vector2 = Vector2(0.0, 0.08)
+func _icon_shadow(root: Node3D) -> void:
 	var shadow: StandardMaterial3D = StandardMaterial3D.new()
 	shadow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	shadow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	shadow.albedo_texture = MeshKit.blob_texture()
-	var quad: MeshInstance3D = _mesh(root, MeshKit.flat_quad(), shadow, Transform3D(Basis.from_scale(Vector3(1.3, 1.0, 1.3)), Vector3(at.x + 0.03, 0.02, at.y + 0.1)))
+	var quad: MeshInstance3D = _mesh(root, MeshKit.flat_quad(), shadow, Transform3D(Basis.from_scale(Vector3(1.3, 1.0, 1.3)), Vector3(0.03, 0.02, 0.12)))
 	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_piece(root, at, RIGHT, 1)
+
+
+## Puts the block picture in the middle of an icon layer that is span board units wide.
+func _add_block(layer: Image, span: float) -> void:
+	var block: Image = Image.load_from_file(ProjectSettings.globalize_path(ICON_BLOCK))
+	block.convert(Image.FORMAT_RGBA8)
+	var w: int = roundi(layer.get_width() / span * (1.0 - SlipStage3D.GAP))
+	block.resize(w, roundi(float(w) * block.get_height() / block.get_width()), Image.INTERPOLATE_LANCZOS)
+	layer.blend_rect(block, Rect2i(Vector2i.ZERO, block.get_size()), (layer.get_size() - block.get_size()) / 2)
 
 
 ## One-colour layer for themed icons: the block with its eyes and arrow cut out.
