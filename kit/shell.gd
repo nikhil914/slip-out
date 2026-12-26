@@ -548,9 +548,13 @@ func show_trophies() -> void:
 		var done: bool = SlipAchievements.is_done(a, vals)
 		var target: int = int(a["target"])
 		var row2: HBoxContainer = Ui.hbox(Tokens.space(2))
-		var icon: Icon = Icon.make("star", Tokens.c("gold") if done else Tokens.c("outline"), Tokens.dp(24))
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row2.add_child(icon)
+		if ResourceLoader.exists(TrophyIcon.path_for(a["stat"])):
+			row2.add_child(TrophyIcon.make(a["stat"], done))
+		else:
+			var icon: Icon = Icon.make("star", Tokens.c("gold") if done else Tokens.c("outline"), Tokens.dp(24))
+			icon.custom_minimum_size.x = Tokens.dp(TrophyIcon.SIZE_DP)
+			icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row2.add_child(icon)
 		var col: VBoxContainer = Ui.vbox(0)
 		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		col.add_child(Ui.label(str(t[0]), "body", "text", HORIZONTAL_ALIGNMENT_LEFT))

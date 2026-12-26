@@ -212,6 +212,11 @@ func test_trophies_none_for_showing_up() -> void:
 	assert_false(done.has("slide1000"))
 
 
+func test_every_trophy_has_a_kind_of_picture() -> void:
+	for a: Dictionary in SlipAchievements.LIST:
+		assert_true(TrophyIcon.PICTURES.has(a["stat"]), a["id"])
+
+
 func test_no_bump_run_goes_on_across_boards() -> void:
 	var s: Dictionary = SlipStats.normalised({"best_combo": 9})
 	assert_eq(int(s["best_flow"]), 9)
