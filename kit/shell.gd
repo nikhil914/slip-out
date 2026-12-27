@@ -983,6 +983,7 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 	var sheet: Sheet = _open_sheet()
 	sheet.dismissable = false
 	sheet.set_meta("results", true)
+	sheet.content.add_child(ResultPicture.make(ResultPicture.kind_for(won, stars, daily or _key.begins_with("C"))))
 	var head: String = (Strings.WIN_PERFECT if stars >= 3 else Strings.WIN) if won else Strings.LOSS
 	sheet.content.add_child(Ui.label(head, "headline", "success" if won else "danger"))
 	if won:
@@ -1074,6 +1075,7 @@ func _on_endless_finished(won: bool, stars: int, info: Dictionary) -> void:
 	var sheet: Sheet = _open_sheet()
 	sheet.dismissable = false
 	sheet.set_meta("results", true)
+	sheet.content.add_child(ResultPicture.make(ResultPicture.kind_for(won, 0, false)))
 	var head: String = Strings.ENDLESS_CLEAR % done if won else Strings.ENDLESS_OVER
 	sheet.content.add_child(Ui.label(head, "headline", "success" if won else "danger"))
 	if won:

@@ -65,6 +65,19 @@ func test_first_win_says_what_is_next() -> void:
 	assert_string_contains(text, Strings.FIRST_WIN_NEXT[0])
 
 
+func test_results_open_with_a_matching_picture() -> void:
+	assert_eq(ResultPicture.kind_for(true, 3, false), "perfect")
+	assert_eq(ResultPicture.kind_for(true, 2, false), "clear")
+	assert_eq(ResultPicture.kind_for(true, 3, true), "daily")
+	assert_eq(ResultPicture.kind_for(false, 0, true), "loss")
+	await _boot()
+	main.call("_on_finished", false, 0, {"bumps": 3, "hints": 0, "taps": 9, "cells": 30})
+	await wait_process_frames(2)
+	var found: Array[Node] = main.find_children("*", "ResultPicture", true, false)
+	assert_eq(found.size(), 1)
+	assert_not_null((found[0] as ResultPicture).texture)
+
+
 func test_new_no_bump_run_is_called_out() -> void:
 	Save.data["stars"] = {"0": 2}
 	Save.data["stats"] = {"flow": 10, "best_flow": 10}
