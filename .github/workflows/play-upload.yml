@@ -1,0 +1,84 @@
+name: Play upload
+
+# Sends the signed bundle of a GitHub release to Google Play internal testing.
+# The Release workflow calls it for each new release. Setup: docs/store/play-upload.md
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release whose bundle goes to internal testing, for example v1.4.0
+        type: string
+        required: true
+
+concurrency:
+  group: play-upload
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  internal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the setup
+        env:
+          PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag must look like v1.2.3, got '$TAG'"
+            exit 1
+          fi
+          if [ -z "$PROVIDER" ] || [ -z "$ACCOUNT" ]; then
+            echo "::error::Set the GCP_WORKLOAD_IDENTITY_PROVIDER and PLAY_SERVICE_ACCOUNT variables first"
+            exit 1
+          fi
+
+      - name: Get the bundle and notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bundle="slip-out-${TAG#v}.aab"
+          gh release download "$TAG" --pattern "$bundle" --dir play
+          echo "BUNDLE=play/$bundle" >> "$GITHUB_ENV"
+          notes="docs/release-notes/play/$TAG.txt"
+          if [ -f "$notes" ]; then
+            if [ "$(wc -m < "$notes")" -gt 500 ]; then
+              echo "::error::$notes is over Play's 500 characters"
+              exit 1
+            fi
+            mkdir -p play/whatsnew
+            cp "$notes" play/whatsnew/whatsnew-en-US
+            echo "WHATSNEW=play/whatsnew" >> "$GITHUB_ENV"
+          fi
+
+      - name: Sign in to Google Cloud
+        id: gcp
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+
+      - name: Upload to internal testing
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: ${{ steps.gcp.outputs.credentials_file_path }}
+          packageName: com.redbrickdev.slipout
+          releaseFiles: ${{ env.BUNDLE }}
+          releaseName: ${{ env.TAG }}
+          track: internal
+          status: completed
+          whatsNewDirectory: ${{ env.WHATSNEW }}
