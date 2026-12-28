@@ -51,6 +51,7 @@ All paths are relative to the repository root.
 | `tools/` | `make_levels.gd` regenerates the balance data. Run with `godot --headless --path . -s res://tools/make_levels.gd`. The tuning tables live at the top of that script. `test.sh`, `build_apk.sh` and `shot.sh` (+ `shot.gd`) run the tests, export the APK and take screenshots |
 | `tests/unit/` | GUT tests: `test_slip_board.gd` (9 tests), `test_slip_generator.gd` (4 tests, includes a greedy solve over many seeds) |
 | `kit/` | Shell shared with the other small games, first copied from [`apps/_kit/`](https://github.com/nikhil914/rolling-towers/tree/main/apps/_kit) in rolling-towers and now kept here: `save.gd` (JSON save in `user://save.json`), `sfx.gd` (synthesised tones and haptics), `shell.gd` (title, level grid, settings, results, Android back), `ui.gd`, `star_row.gd`, Fredoka font and its OFL licence |
+| `art/` | Pictures used by the game and the store: `trophy-*.png` in the trophies list, `result-*.png` on the end-of-board sheets, `icon-block.png` and `feature-tray.png` as sources for `tools/store_art.tscn` (left out of exports) |
 | `icon/` | `icon_192.png`, adaptive `foreground.png`, `background.png` and `monochrome.png` (432x432) |
 
 Also in this repository:
@@ -89,7 +90,7 @@ Keep the package name and the signing key. The key changed once, in 1.2.1, so a 
 - All tuning numbers in `.tres`; regenerate with the `tools/` script rather than hand-editing.
 - Seeded `RandomNumberGenerator` and fixed steps, so a level or run replays from its seed.
 - Touch first: hit targets at least 48 dp (about 120 px at 1080 wide); mouse emulation on for desktop.
-- All art is made in code: 2D shapes in `_draw()`, 3D meshes from `MeshKit`, no imported models or textures. UI from Containers.
+- Board art is made in code: 2D shapes in `_draw()`, 3D meshes from `MeshKit`, no imported models or textures. The icon, store banner, trophies and result sheets use the pictures in `art/`. UI from Containers.
 - Offline. No ads, analytics, network or plugins without asking the owner.
 - Never use names, art, levels or audio of existing games.
 - Git author `Nik <nikhilranjan914@gmail.com>`, Conventional Commit messages, no tool or assistant attribution anywhere.
@@ -105,7 +106,7 @@ Plan and audit: [docs/3d-engagement.md](3d-engagement.md). Screenshots before an
 - **Daily play** (`kit/engage.gd` over pure classes in `rules/`): `slip_streak.gd` (two freezes, refill every 7 days played), `slip_goals.gd` (three goals a day, one swap), `slip_looks.gd` (8 looks, unlocked by stars, a world, goal days or daily days), `slip_stats.gd`, `slip_achievements.gd` (15 trophies), `slip_best.gd` (fewest taps per level, removed in 1.4.0).
 - **New settings**: Graphics (`graphics`: 0 Auto, 1 High, 2 Balanced, 3 Saver, 4 Simple board), Screen shake (`shake`: 0 Off, 1 Low, 2 Full). Debug builds: tap the version line in Settings five times for an fps, draw call and primitive overlay.
 - **New save keys** (all have defaults, 1.1 saves load unchanged): `graphics`, `graphics_auto`, `simple_offer`, `shake`, `goals`, `goal_sets`, `stats`, `best`, `fails`, `relief`, `look`, `last_open`; `daily` gains `freezes`, `days`, `refill`, `used`.
-- **Store art**: `tools/store_art.tscn` draws the launcher icon, store icon and feature graphic; `tools/store_shots.tscn` takes the store screenshots.
+- **Store art**: `tools/store_art.tscn` builds the launcher icon, store icon and feature graphic from `art/`; `tools/store_shots.tscn` takes the store screenshots.
 - **Tools**: `tools/perf.sh` prints draw calls and primitives for three states; add `balanced` or `saver` for the other levels. `tools/screens_polish.sh <dir>` shoots the board screenshot matrix (`SIZE=1080x2400` for a tall phone).
 
 ## 1.4.0: more to play

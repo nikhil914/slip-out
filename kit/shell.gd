@@ -548,9 +548,7 @@ func show_trophies() -> void:
 		var done: bool = SlipAchievements.is_done(a, vals)
 		var target: int = int(a["target"])
 		var row2: HBoxContainer = Ui.hbox(Tokens.space(2))
-		var icon: Icon = Icon.make("star", Tokens.c("gold") if done else Tokens.c("outline"), Tokens.dp(24))
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row2.add_child(icon)
+		row2.add_child(TrophyIcon.make(a["stat"], done))
 		var col: VBoxContainer = Ui.vbox(0)
 		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		col.add_child(Ui.label(str(t[0]), "body", "text", HORIZONTAL_ALIGNMENT_LEFT))
@@ -985,6 +983,7 @@ func _on_finished(won: bool, stars: int, info: Dictionary) -> void:
 	var sheet: Sheet = _open_sheet()
 	sheet.dismissable = false
 	sheet.set_meta("results", true)
+	sheet.content.add_child(ResultPicture.make(ResultPicture.kind_for(won, stars, daily or _key.begins_with("C"))))
 	var head: String = (Strings.WIN_PERFECT if stars >= 3 else Strings.WIN) if won else Strings.LOSS
 	sheet.content.add_child(Ui.label(head, "headline", "success" if won else "danger"))
 	if won:
@@ -1076,6 +1075,7 @@ func _on_endless_finished(won: bool, stars: int, info: Dictionary) -> void:
 	var sheet: Sheet = _open_sheet()
 	sheet.dismissable = false
 	sheet.set_meta("results", true)
+	sheet.content.add_child(ResultPicture.make(ResultPicture.kind_for(won, 0, false)))
 	var head: String = Strings.ENDLESS_CLEAR % done if won else Strings.ENDLESS_OVER
 	sheet.content.add_child(Ui.label(head, "headline", "success" if won else "danger"))
 	if won:
