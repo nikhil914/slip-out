@@ -3,6 +3,9 @@ extends SlipStage
 ## The flat board from 1.1: tray, pieces, path preview, hint glow and particles drawn in _draw().
 ## Shown when Graphics is set to Simple board, and as the fallback for weak phones.
 
+## Space between the tray and the screen edge.
+const EDGE: float = 12.0
+
 var _cell: float = 60.0
 var _origin: Vector2 = Vector2.ZERO
 var _particles: ParticlePool = ParticlePool.new(48, 1.2, 7)
@@ -14,7 +17,7 @@ func layout() -> void:
 	if board == null:
 		return
 	var s: Vector2 = size
-	_cell = floorf(minf(s.x / (board.w + 0.7), (s.y - Tokens.dp(8)) / (board.h + 0.7)))
+	_cell = floorf(minf((s.x - EDGE * 2.0) / (board.w + 0.5), (s.y - Tokens.dp(8)) / (board.h + 0.7)))
 	_cell = maxf(_cell, 8.0)
 	_origin = ((s - Vector2(board.w, board.h) * _cell) * 0.5).floor()
 

@@ -226,3 +226,15 @@ func test_particles_never_outgrow_the_pool() -> void:
 	var before: int = st.node_count()
 	st.tick(0.016)
 	assert_eq(st.node_count(), before)
+
+
+func test_tray_fills_the_width_and_stays_on_the_screen() -> void:
+	for level: int in [0, 12, 29]:
+		for simple: bool in [false, true]:
+			var v: SlipView = await _view(level, not simple)
+			v.size = Vector2(984, 2200)
+			await wait_process_frames(3)
+			var area: Vector2 = v.stage.size
+			var r: Rect2 = v.stage.frame_rect()
+			assert_gt(r.size.x / area.x, 0.93)
+			assert_true(Rect2(Vector2.ZERO, area).encloses(r))
