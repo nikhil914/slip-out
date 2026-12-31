@@ -197,8 +197,7 @@ func show_home() -> void:
 	var extras: bool = Engage.extras_open()
 	# With all four cards the logo gives way, so the buttons below still fit a 16:9 screen.
 	var full: bool = extras and Engage.endless_open()
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scroll: PageScroll = PageScroll.new()
 	var box: VBoxContainer = Ui.vbox(Tokens.space(2))
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -572,9 +571,8 @@ func show_levels(focus_level: int = -1) -> void:
 	var stars: PackedInt32Array = Save.star_list(level_count())
 	var box: VBoxContainer = Ui.vbox(Tokens.space(2))
 	box.add_child(_top_bar(Strings.LEVELS, show_home, Strings.STARS_TOTAL % [Save.total_stars(), level_count() * 3]))
-	var scroll: ScrollContainer = ScrollContainer.new()
+	var scroll: PageScroll = PageScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var list: VBoxContainer = Ui.vbox(Tokens.space(3))
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var cur: int = SlipProgress.current(stars)
@@ -620,7 +618,7 @@ func show_levels(focus_level: int = -1) -> void:
 	_root.add_child(box)
 	if target_node != null:
 		var tn: MapNode = target_node
-		var sc: ScrollContainer = scroll
+		var sc: PageScroll = scroll
 		(func() -> void:
 			await get_tree().process_frame
 			if is_instance_valid(tn):
@@ -653,14 +651,14 @@ func _world_header(w: int, stars: PackedInt32Array) -> PanelContainer:
 
 # Settings -------------------------------------------------------------------
 
-func show_settings() -> void:
+## Rebuilt when a choice changes the theme or text size; scroll_to and focus_key keep the place then.
+func show_settings(scroll_to: int = 0, focus_key: String = "") -> void:
 	_set_screen("settings")
 	_reset_armed = false
 	var box: VBoxContainer = Ui.vbox(Tokens.space(2))
 	box.add_child(_top_bar(Strings.SETTINGS, show_home))
-	var scroll: ScrollContainer = ScrollContainer.new()
+	var scroll: PageScroll = PageScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var list: VBoxContainer = Ui.vbox(Tokens.space(2))
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var first: Button = _toggle(Strings.S_SOUND, "sound")
@@ -721,7 +719,15 @@ func show_settings() -> void:
 	scroll.add_child(list)
 	box.add_child(scroll)
 	_root.add_child(box)
-	first.grab_focus.call_deferred(true)
+	var focus: Button = first
+	for row: Node in list.get_children():
+		if focus_key != "" and str(row.get_meta("key", "")) == focus_key:
+			focus = row as Button
+	focus.grab_focus.call_deferred(true)
+	if scroll_to > 0:
+		await get_tree().process_frame
+		if is_instance_valid(scroll):
+			scroll.scroll_vertical = scroll_to
 
 
 func _row_button(text: String, value: String) -> Button:
@@ -788,11 +794,17 @@ func _motion_toggle() -> Button:
 
 func _choice(text: String, key: String, options: Array[String]) -> Button:
 	var b: Button = _row_button(text, options[clampi(int(Save.get_value(key, 0)), 0, options.size() - 1)])
+	b.set_meta("key", key)
 	b.pressed.connect(func() -> void:
-		Save.set_value(key, (int(Save.get_value(key, 0)) + 1) % options.size())
+		var next: int = (int(Save.get_value(key, 0)) + 1) % options.size()
+		Save.set_value(key, next)
 		Sfx.play("tap")
 		apply_settings()
-		show_settings())
+		if key in ["theme", "text_size"]:
+			var page: PageScroll = b.get_parent().get_parent() as PageScroll
+			show_settings(page.scroll_vertical, key)
+		else:
+			(b.get_meta("value") as Label).text = options[next])
 	b.accessibility_description = ", ".join(options)
 	return b
 
@@ -801,7 +813,7 @@ func _slider(text: String, key: String) -> VBoxContainer:
 	var box: VBoxContainer = Ui.vbox(Tokens.space(1))
 	var l: Label = Ui.label(text, "body", "text", HORIZONTAL_ALIGNMENT_LEFT)
 	box.add_child(l)
-	var s: HSlider = HSlider.new()
+	var s: PageSlider = PageSlider.new()
 	s.min_value = 0.0
 	s.max_value = 1.0
 	s.step = 0.05
@@ -826,9 +838,8 @@ func show_credits() -> void:
 	for line: String in Strings.CREDIT_LINES:
 		box.add_child(Ui.label(line, "body", "text", HORIZONTAL_ALIGNMENT_LEFT))
 	var ofl: Label = Ui.label(FileAccess.get_file_as_string("res://kit/Fredoka-OFL.txt").strip_edges(), "caption", "text_muted", HORIZONTAL_ALIGNMENT_LEFT)
-	var scroll: ScrollContainer = ScrollContainer.new()
+	var scroll: PageScroll = PageScroll.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	ofl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(ofl)
 	box.add_child(scroll)

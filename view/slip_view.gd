@@ -105,13 +105,20 @@ func _ready() -> void:
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(box)
 	box.add_child(_hud())
+	var area: Control = Control.new()
+	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(area)
+	# The board runs past the page margin to the screen edges, so it is as big as the phone allows.
 	_canvas = Control.new()
-	_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_canvas.offset_left = -Tokens.space(4)
+	_canvas.offset_right = Tokens.space(4)
 	_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
 	_canvas.clip_contents = false
 	_canvas.gui_input.connect(_on_board_input)
 	_canvas.resized.connect(_layout)
-	box.add_child(_canvas)
+	area.add_child(_canvas)
 	set_stage(_make_stage())
 	_access = Control.new()
 	_access.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -682,7 +689,7 @@ func _show_tip(id: String, text: String) -> void:
 ## Floats over the board area and never moves the board: above the tray when there is room,
 ## else over its front rail.
 func _place_tip() -> void:
-	var w: float = maxf(_canvas.size.x - Tokens.dp(32), Tokens.dp(100))
+	var w: float = maxf(_canvas.size.x - Tokens.dp(64), Tokens.dp(100))
 	var inner: float = w - Tokens.dp(40)
 	var font: Font = load("res://kit/Fredoka.ttf")
 	var text_size: Vector2 = font.get_multiline_string_size(_tip_label.text, HORIZONTAL_ALIGNMENT_CENTER, inner, Tokens.font("body"))

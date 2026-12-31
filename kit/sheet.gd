@@ -8,7 +8,7 @@ signal tapped
 
 var content: VBoxContainer
 var _panel: PanelContainer
-var _scroll: ScrollContainer
+var _scroll: PageScroll
 var dismissable: bool = true
 
 
@@ -41,8 +41,7 @@ func _init() -> void:
 	grip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(grip)
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll = PageScroll.new()
 	_scroll.add_child(content)
 	_panel.add_child(_scroll)
 	content.minimum_size_changed.connect(_fit)

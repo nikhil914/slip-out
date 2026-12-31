@@ -5,7 +5,13 @@ extends SlipStage
 ## Pieces are drawn with one MultiMesh per part, so the node count does not grow with the board.
 ## Taps and screen reader rects use the same maths as the camera (see project()).
 
-const PITCH: float = deg_to_rad(60.0)
+## Camera tilt. Tall phones look down more steeply, which makes the board taller on screen.
+const PITCH_MIN: float = 60.0
+const PITCH_MAX: float = 76.0
+## Space between the tray and the screen edge.
+const EDGE: float = 12.0
+## Space above and below it, for the shadow under the tray.
+const EDGE_V: float = 30.0
 const PIECE_H: float = 0.3
 const GAP: float = 0.14
 const PUCK_R: float = 0.38
@@ -43,6 +49,7 @@ var _overlay: Control
 var _built: Vector2i = Vector2i(-1, -1)
 var _built_world: int = -1
 
+var _pitch: float = deg_to_rad(PITCH_MIN)
 var _size: float = 10.0
 var _cx: float = 0.0
 var _cy: float = 0.0
@@ -352,36 +359,42 @@ func layout() -> void:
 		_build_board(board.w, board.h, view.world)
 	var vw: float = maxf(size.x, 1.0)
 	var vh: float = maxf(size.y, 1.0)
-	var hw: float = board.w * 0.5 + BASE_PAD
-	var hd: float = board.h * 0.5 + BASE_PAD
-	var smin: Vector2 = Vector2(INF, INF)
-	var smax: Vector2 = Vector2(-INF, -INF)
-	for x: float in [-hw, hw]:
-		for z: float in [-hd, hd]:
-			for y: float in [-0.04 - BASE_H, RAIL_H + 0.1]:
-				var s: Vector2 = _screen_units(Vector3(x, y, z))
-				smin = smin.min(s)
-				smax = smax.max(s)
-	var span: Vector2 = smax - smin
-	var pad: float = 1.03
-	_size = maxf(span.x, span.y * vw / vh) * pad
-	_cx = (smin.x + smax.x) * 0.5
-	_cy = (smin.y + smax.y) * 0.5
-	_k = vw / _size
-	# The picture runs past the board area to the screen edges, so leaving pieces are not cut off.
-	var bleed: float = Tokens.space(4)
-	_container.offset_left = -bleed
-	_container.offset_right = bleed
-	_cam.size = _size * (vw + bleed * 2.0) / vw
-	var basis: Basis = Basis(Vector3.RIGHT, -PITCH)
+	var room: Vector2 = Vector2(maxf(vw - EDGE * 2.0, 1.0), maxf(vh - EDGE_V * 2.0, 1.0))
+	var units: Rect2 = Rect2()
+	for deg: int in range(int(PITCH_MAX), int(PITCH_MIN) - 1, -1):
+		_pitch = deg_to_rad(deg)
+		units = _tray_units(board)
+		if units.size.y * room.x <= units.size.x * room.y:
+			break
+	_cx = units.get_center().x
+	_cy = units.get_center().y
+	_k = minf(room.x / units.size.x, room.y / units.size.y)
+	_size = vw / _k
+	_cam.size = _size
+	# Drawn a little past the board area, so the shadow under the tray is not cut off.
+	_container.offset_top = -EDGE_V
+	_container.offset_bottom = EDGE_V
+	var basis: Basis = Basis(Vector3.RIGHT, -_pitch)
 	_cam_basis = basis
 	_cam.transform = Transform3D(basis, Vector3(_cx, 0, 0) + basis.y * _cy + basis.z * 40.0)
 	_overlay.queue_redraw()
 
 
+## The whole tray in camera-plane units.
+func _tray_units(board: SlipBoard) -> Rect2:
+	var hw: float = board.w * 0.5 + BASE_PAD
+	var hd: float = board.h * 0.5 + BASE_PAD
+	var r: Rect2 = Rect2(_screen_units(Vector3.ZERO), Vector2.ZERO)
+	for x: float in [-hw, hw]:
+		for z: float in [-hd, hd]:
+			for y: float in [-0.04 - BASE_H, RAIL_H + 0.1]:
+				r = r.expand(_screen_units(Vector3(x, y, z)))
+	return r
+
+
 ## World point to camera-plane units (x right, y up), before centring.
-static func _screen_units(p: Vector3) -> Vector2:
-	return Vector2(p.x, p.y * cos(PITCH) - p.z * sin(PITCH))
+func _screen_units(p: Vector3) -> Vector2:
+	return Vector2(p.x, p.y * cos(_pitch) - p.z * sin(_pitch))
 
 
 ## World point to stage px. Same maths as the orthographic camera.
@@ -400,7 +413,7 @@ func to_cell(p: Vector2) -> Vector2:
 		return Vector2(-1, -1)
 	var sx: float = (p.x - size.x * 0.5) / _k + _cx
 	var sy: float = (size.y * 0.5 - p.y) / _k + _cy
-	var z: float = (TAP_PLANE * cos(PITCH) - sy) / sin(PITCH)
+	var z: float = (TAP_PLANE * cos(_pitch) - sy) / sin(_pitch)
 	return Vector2(sx + view.board.w * 0.5, z + view.board.h * 0.5)
 
 
